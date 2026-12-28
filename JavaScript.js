@@ -1,5 +1,5 @@
 // Set this to the deployed Apps Script Web App URL ending in /exec.
-const API_URL = 'PASTE_YOUR_APPS_SCRIPT_WEB_APP_EXEC_URL_HERE';
+const API_URL = 'https://script.google.com/macros/s/AKfycbwqaq1uOLqwUKjYbS4d58VWn__QzkRpUP2INBUyxzxmdSOpknv63jNOf2bVHXk3VT0G/exec';
 const $ = id => document.getElementById(id);
 let state={token:'',user:null,deviceId:localStorage.getItem('moaDeviceId')||crypto.randomUUID(),doctors:[],pendingAction:null};
 localStorage.setItem('moaDeviceId',state.deviceId);
