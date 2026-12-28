@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14532d"><meta name="description" content="MOA Doctor Accomplishment Monitoring">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="Styles.css"><title>MOA DR ACCOMPLISHMENT</title>
+</head>
+<body>
+<div id="toast" role="status"></div>
+<main class="shell">
+<header class="top"><div class="brand"><div class="logo">+</div><div><b>MOA DR ACCOMPLISHMENT</b><small>Doctor accomplishment monitoring</small></div></div><button id="installBtn" class="ghost hidden">Install app</button></header>
+<section id="loginView" class="auth card">
+<div class="eyebrow">SECURE ACCESS</div><h1>Welcome back</h1><p>Sign in with your assigned account to continue.</p>
+<label>Username<input id="loginUser" autocomplete="username" placeholder="Enter username"></label>
+<label>Password<input id="loginPass" type="password" autocomplete="current-password" placeholder="Enter password"></label>
+<button id="loginBtn" class="primary wide">Sign in</button>
+<div id="firstAdmin" class="hidden setup"><hr><h3>Create first administrator</h3><p>No administrator account exists yet. Create one now.</p><label>Admin username<input id="newAdminUser"></label><label>Password (12+ characters)<input id="newAdminPass" type="password"></label><button id="setupAdminBtn" class="primary wide">Create administrator</button></div>
+</section>
+<section id="activationView" class="auth card hidden"><div class="eyebrow">DEVICE ACTIVATION</div><h1>Activate this app</h1><p>Enter an activation code provided by your administrator.</p><label>Activation code<input id="activationCode" autocomplete="off" placeholder="MOA-XXXXXXXX"></label><button id="activateBtn" class="primary wide">Activate device</button><button id="backLogin" class="textbtn">Sign out</button></section>
+<section id="appView" class="hidden">
+<div class="welcome"><div><div class="eyebrow">MONITORING DASHBOARD</div><h1 id="hello">Good day</h1><p id="todayLabel"></p></div><button id="logoutBtn" class="ghost">Sign out</button></div>
+<nav class="tabs"><button class="tab active" data-tab="dashboard">Dashboard</button><button class="tab" data-tab="entry">Entry</button><button class="tab" data-tab="reports">Reports</button><button class="tab admin-only hidden" data-tab="settings">Settings</button></nav>
+<section id="tab-dashboard" class="tabpane"><div class="stats"><article class="stat"><span>Patients today</span><strong id="todayPatients">0</strong></article><article class="stat"><span>Patients this month</span><strong id="monthPatients">0</strong></article><article class="stat"><span>Doctors</span><strong id="doctorCount">0</strong></article><article class="stat"><span>Total entries</span><strong id="totalRecords">0</strong></article></div><div class="card"><div class="sectionhead"><div><h2>Recent accomplishments</h2><p>Latest submitted records</p></div><button id="refreshBtn" class="ghost">Refresh</button></div><div class="tablewrap"><table><thead><tr><th>Date</th><th>Doctor</th><th>Specialization</th><th>Patients</th></tr></thead><tbody id="recentRows"></tbody></table></div></div></section>
+<section id="tab-entry" class="tabpane hidden"><div class="card formcard"><div class="eyebrow">NEW RECORD</div><h2>Doctor accomplishment</h2><p>Record the number of patients attended by a doctor.</p><label>Date<input id="entryDate" type="date"></label><label>Doctor<select id="doctorSelect"><option value="">Loading doctors...</option></select></label><label>Specialization<input id="specialization" readonly placeholder="Automatically filled"></label><label>Number of patients<input id="patientCount" type="number" min="0" step="1" value="0"></label><button id="saveEntryBtn" class="primary wide">Save accomplishment</button></div></section>
+<section id="tab-reports" class="tabpane hidden"><div class="card"><div class="sectionhead"><div><h2>Monthly monitoring</h2><p>Accomplishment summary by doctor and day</p></div></div><label>Select month<input id="reportMonth" type="month"></label><button id="loadReportBtn" class="primary">Generate report</button><div class="reporttotal"><span>Total patients</span><strong id="reportTotal">0</strong></div><h3>By doctor</h3><div class="tablewrap"><table><thead><tr><th>Doctor</th><th>Specialization</th><th>Patients</th><th>Entries</th></tr></thead><tbody id="doctorReportRows"></tbody></table></div><h3>Daily accomplishment</h3><div class="tablewrap"><table><thead><tr><th>Date</th><th>Patients</th></tr></thead><tbody id="dayReportRows"></tbody></table></div></div></section>
+<section id="tab-settings" class="tabpane hidden admin-only"><div class="grid2"><div class="card"><h2>Doctor settings</h2><label>Doctor name<input id="doctorName" placeholder="Full name"></label><label>Specialization<input id="doctorSpec" placeholder="e.g. Internal Medicine"></label><button id="addDoctorBtn" class="primary wide">Add doctor</button><div id="doctorList" class="itemlist"></div></div><div class="card"><h2>Create user</h2><label>Username<input id="createUsername"></label><label>Temporary password (12+ characters)<input id="createPassword" type="password"></label><label>Role<select id="createRole"><option value="USER">User</option><option value="ADMIN">Administrator</option></select></label><button id="createUserBtn" class="primary wide">Create user</button><div id="userList" class="itemlist"></div></div><div class="card"><h2>Activation codes</h2><p>Codes are restricted to this application.</p><label>Code (optional)<input id="newCode" placeholder="Auto-generate if blank"></label><label>Maximum activations<input id="maxUses" type="number" min="1" value="1"></label><label>Expiry date (optional)<input id="codeExpiry" type="date"></label><button id="createCodeBtn" class="primary wide">Generate activation code</button><div id="codeList" class="itemlist"></div></div><div class="card"><h2>Device monitoring</h2><p>Online status is based on last activity. Offline devices report their last known time.</p><button id="loadDevicesBtn" class="ghost">Refresh devices</button><div id="deviceList" class="itemlist"></div></div></div></section>
+<footer>MOA DR ACCOMPLISHMENT · Asia/Manila <span id="syncStatus">Ready</span></footer>
+</section>
+</main>
+<iframe name="apiFrame" id="apiFrame" class="hidden"></iframe>
+<form id="apiForm" method="post" target="apiFrame" class="hidden"><input name="payload" id="apiPayload"></form>
+<script src="JavaScript.js"></script>
+</body></html>
