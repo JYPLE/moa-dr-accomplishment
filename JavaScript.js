@@ -450,6 +450,9 @@ async function init() {
     monthInput.value = currentMonthString();
   }
 
+  const wordMonthInput = byId('wordReportMonth');
+  if (wordMonthInput && !wordMonthInput.value) wordMonthInput.value = currentMonthString();
+
   bindEvents();
 
   try {
@@ -512,6 +515,8 @@ function bindEvents() {
   bindClick('createUserBtn', createUser);
   bindClick('createCodeBtn', createActivationCode);
   bindClick('loadDevicesBtn', loadDevices);
+  bindClick('saveReportSettingsBtn', saveReportSettings);
+  bindClick('downloadWordReportBtn', downloadWordReport);
 
   document.querySelectorAll('[data-tab]').forEach(button => {
     button.addEventListener('click', () => {
@@ -815,6 +820,7 @@ async function loadDoctors() {
   }
 
   renderDoctorList(doctors);
+  populateWordReportDoctors(doctors);
   doctorsLoaded = true;
   updateSelectedDoctor();
 
@@ -1157,8 +1163,153 @@ async function loadAdminData() {
   await Promise.allSettled([
     loadUsers(),
     loadActivationCodes(),
-    loadDevices()
+    loadDevices(),
+    loadReportSettings()
   ]);
+  populateWordReportDoctors();
+}
+
+/* =========================
+   ACCOMPLISHMENT REPORT WORD GENERATOR + SIGNATORIES
+   ========================= */
+
+function populateWordReportDoctors(doctors) {
+  const select = byId('wordReportDoctor');
+  if (!select) return;
+  const list = doctors || [];
+  const previous = select.value;
+  select.innerHTML = '<option value="">Select doctor</option>';
+  list.forEach(doctor => {
+    const id = doctor.id || doctor.doctorId || '';
+    const name = doctor.name || doctor.doctorName || '';
+    if (!id || !name) return;
+    const option = document.createElement('option');
+    option.value = id;
+    option.textContent = name;
+    option.dataset.name = name;
+    option.dataset.specialization = doctor.specialization || '';
+    select.appendChild(option);
+  });
+  if (previous) select.value = previous;
+}
+
+async function loadReportSettings() {
+  const result = await call('getReportSettings');
+  const s = result.settings || {};
+  setValue('reportCohName', s.cohName || 'GRACEIL JAN D. GO, RN, MD');
+  setValue('reportCohTitle', s.cohTitle || 'Chief of Hospital II');
+  setValue('reportPhoName', s.phoName || 'DR. BEBINA T. CASIÑO');
+  setValue('reportPhoTitle', s.phoTitle || 'Provincial Health Officer II');
+}
+
+async function saveReportSettings() {
+  const fields = {
+    cohName: getValue('reportCohName'),
+    cohTitle: getValue('reportCohTitle'),
+    phoName: getValue('reportPhoName'),
+    phoTitle: getValue('reportPhoTitle')
+  };
+  if (Object.values(fields).some(v => !v)) {
+    notify('Complete all signatory names and positions.', 'error');
+    return;
+  }
+  setButtonLoading('saveReportSettingsBtn', true, 'Saving...');
+  try {
+    await call('saveReportSettings', fields);
+    notify('Report signatories saved.', 'success');
+  } catch (error) {
+    notify(error.message, 'error');
+  } finally {
+    setButtonLoading('saveReportSettingsBtn', false);
+  }
+}
+
+function reportMonthLabel(month) {
+  const parts = month.split('-').map(Number);
+  const days = new Date(parts[0], parts[1], 0).getDate();
+  const monthName = new Date(parts[0], parts[1]-1, 1).toLocaleDateString('en-US', {month:'long'});
+  return `${monthName} 1-${days}, ${parts[0]}`;
+}
+
+function escapeWordText(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+
+async function downloadWordReport() {
+  if (!isAdmin()) {
+    notify('Administrator permission required.', 'error');
+    return;
+  }
+  const doctorSelect = byId('wordReportDoctor');
+  const doctorId = getValue('wordReportDoctor');
+  const month = getValue('wordReportMonth');
+  const amount = getValue('wordReportAmount');
+  if (!doctorId || !month) {
+    notify('Select a doctor and reporting month.', 'error');
+    return;
+  }
+  const opt = doctorSelect.options[doctorSelect.selectedIndex];
+  const doctorName = opt.dataset.name || opt.textContent;
+  const specialization = opt.dataset.specialization || '';
+  const status = byId('wordReportStatus');
+  if (status) status.textContent = 'Preparing report…';
+  setButtonLoading('downloadWordReportBtn', true, 'GENERATING WORD REPORT...');
+  try {
+    const result = await call('listAccomplishments', {month});
+    const records = result.records || [];
+    const daysInMonth = new Date(Number(month.slice(0,4)), Number(month.slice(5,7)), 0).getDate();
+    const daily = Array(daysInMonth).fill(0);
+    records.forEach(record => {
+      const recordDoctor = record.doctorId || record.doctor_id || '';
+      // Current API returns doctor name; match against the selected doctor's exact name.
+      if (String(record.doctorId || '') !== String(doctorId)) return;
+      const day = Number(String(record.date || '').slice(8,10));
+      if (day >= 1 && day <= daysInMonth) daily[day-1] += Number(record.patients || record.patientCount || 0);
+    });
+    const leftCount = Math.floor(daysInMonth / 2);
+    const rightCount = daysInMonth - leftCount;
+    const rowCount = Math.max(leftCount, rightCount);
+    const rows = [];
+    for (let i=0; i<rowCount; i++) {
+      const leftDay = i < leftCount ? i + 1 : null;
+      const rightDay = i < rightCount ? leftCount + i + 1 : null;
+      rows.push(`<tr><td class="day">${leftDay || ''}</td><td class="line">${leftDay ? (daily[leftDay-1] ? daily[leftDay-1].toLocaleString('en-US') : '________________') : ''}</td><td class="day">${rightDay || ''}</td><td class="line">${rightDay ? (daily[rightDay-1] ? daily[rightDay-1].toLocaleString('en-US') : '________________') : ''}</td></tr>`);
+    }
+    const settings = await call('getReportSettings');
+    const s = settings.settings || {};
+    const designation = /^MOA\s*-/i.test(specialization) ? specialization : (specialization ? 'MOA- ' + specialization : 'MOA');
+    const amountText = amount ? Number(amount).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2}) : '________________';
+    const fileSafe = doctorName.replace(/[^a-z0-9]+/gi,'_').replace(/^_|_$/g,'');
+    const htmlDoc = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Accomplishment Report</title><style>
+      @page{size:A4;margin:0.65in}body{font-family:"Times New Roman",serif;font-size:12pt;color:#000}h2{text-align:center;font-size:15pt;margin:0 0 22px;text-decoration:underline}p{margin:8px 0}.period{text-align:center;margin:0 0 24px}.section{margin:20px 0 8px;font-weight:bold}.days{width:100%;border-collapse:collapse}.days td{padding:5px 4px;vertical-align:bottom}.days .day{width:5%;font-weight:bold}.days .line{width:45%;border-bottom:0 solid #fff}.signatures{width:100%;margin-top:28px;border-collapse:collapse}.signatures td{width:50%;vertical-align:top;padding:8px 12px 8px 0}.signature-name{font-weight:bold;text-transform:uppercase;margin-top:32px}.conformed{margin-top:26px}.small{font-size:11pt}
+      </style></head><body>
+      <h2>ACCOMPLISHMENT REPORT</h2>
+      <p class="period">${escapeWordText(reportMonthLabel(month))}</p>
+      <p class="section">Number of patients attended:</p>
+      <table class="days">${rows.join('')}</table>
+      <p style="margin-top:24px"><b>Grand Total: Php ${escapeWordText(amountText)}</b></p>
+      <p style="margin-top:24px">May you find my accomplishment report adequate.</p>
+      <table class="signatures"><tr><td>Prepared by:<div class="signature-name">${escapeWordText(doctorName)}</div><div>${escapeWordText(designation)}</div></td><td></td></tr></table>
+      <div class="conformed">Conformed by:<div class="signature-name">${escapeWordText(s.cohName || 'GRACEIL JAN D. GO, RN, MD')}</div><div>${escapeWordText(s.cohTitle || 'Chief of Hospital II')}</div></div>
+      <div class="conformed">Approved by:<div class="signature-name">${escapeWordText(s.phoName || 'DR. BEBINA T. CASIÑO')}</div><div>${escapeWordText(s.phoTitle || 'Provincial Health Officer II')}</div></div>
+      </body></html>`;
+    const blob = new Blob(['\ufeff', htmlDoc], {type:'application/msword'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ACCOMPLISHMENT_REPORT_${fileSafe}_${month}.doc`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    if (status) status.textContent = 'Word report generated. Check your Downloads folder.';
+    notify('Accomplishment report downloaded.', 'success');
+  } catch (error) {
+    if (status) status.textContent = 'Unable to generate report.';
+    notify(error.message, 'error');
+  } finally {
+    setButtonLoading('downloadWordReportBtn', false);
+  }
 }
 
 /* =========================
