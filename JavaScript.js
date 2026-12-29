@@ -1179,7 +1179,12 @@ async function loadAdminData() {
 function populateWordReportDoctors(doctors) {
   const select = byId('wordReportDoctor');
   if (!select) return;
-  const list = doctors || [];
+
+  // loadAdminData() may call this without a doctor list. Do not clear
+  // the dropdown that was already populated by loadDoctors().
+  if (!Array.isArray(doctors)) return;
+
+  const list = doctors;
   const previous = select.value;
   select.innerHTML = '<option value="">Select doctor</option>';
   list.forEach(doctor => {
