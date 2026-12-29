@@ -1,289 +1,534 @@
 
 /* =========================================================
-   MOA DR ACCOMPLISHMENT
-   FRONTEND - MATCHED TO index.html
+   MOA DR ACCOMPLISHMENT MONITORING SYSTEM
+   Frontend JavaScript
+   Backend: Google Apps Script
+   Hosting: GitHub Pages
+   Timezone: Asia/Manila
    ========================================================= */
 
-const API_URL = 'https://script.google.com/macros/s/AKfycbwqaq1uOLqwUKjYbS4d58VWn__QzkRpUP2INBUyxzxmdSOpknv63jNOf2bVHXk3VT0G/exec';
+/* =========================
+   1. CONFIGURATION
+   ========================= */
 
-const $ = id => document.getElementById(id);
+const API_URL =
+  'https://script.google.com/macros/s/AKfycbwqaq1uOLqwUKjYbS4d58VWn__QzkRpUP2INBUyxzxmdSOpknv63jNOf2bVHXk3VT0G/exec';
 
-const state = {
-  token: localStorage.getItem('moa_token') || '',
-  user: JSON.parse(localStorage.getItem('moa_user') || 'null'),
-  deviceId: localStorage.getItem('moa_device_id') || '',
-  doctors: [],
-  records: [],
-  users: [],
-  codes: [],
-  devices: [],
-  report: null
+const APP_ID = 'MOA-DR-ACCOMPLISHMENT';
+const REQUEST_TIMEOUT = 30000;
+
+const STORAGE = {
+  token: 'moa_dr_token',
+  deviceId: 'moa_dr_device_id',
+  deviceName: 'moa_dr_device_name',
+  username: 'moa_dr_username',
+  role: 'moa_dr_role'
 };
 
-if (!state.deviceId) {
-  state.deviceId = crypto.randomUUID
-    ? crypto.randomUUID()
-    : 'MOA-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+/* =========================
+   2. APPLICATION STATE
+   ========================= */
 
-  localStorage.setItem('moa_device_id', state.deviceId);
-}
+let sessionToken = localStorage.getItem(STORAGE.token) || '';
+let currentUser = {
+  username: localStorage.getItem(STORAGE.username) || '',
+  role: localStorage.getItem(STORAGE.role) || ''
+};
 
-/* =========================================================
-   HELPERS
-   ========================================================= */
+let activeRequest = null;
+let requestQueue = [];
+let requestRunning = false;
+let requestCounter = 0;
+let doctorsLoaded = false;
+let currentTab = 'entry';
+let installPromptEvent = null;
 
-function text(id, value) {
-  if ($(id)) $(id).textContent = value ?? '';
-}
+/* =========================
+   3. DEVICE IDENTIFICATION
+   ========================= */
 
-function value(id, val) {
-  if ($(id)) $(id).value = val ?? '';
-}
-
-function show(id) {
-  if ($(id)) $(id).classList.remove('hidden');
-}
-
-function hide(id) {
-  if ($(id)) $(id).classList.add('hidden');
-}
-
-function notify(msg, type = 'info') {
-  const el = $('toast');
-
-  if (!el) {
-    alert(msg);
-    return;
+function createDeviceId() {
+  if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+    return window.crypto.randomUUID();
   }
 
-  el.textContent = msg;
-  el.dataset.type = type;
-  el.classList.add('show');
-
-  setTimeout(() => el.classList.remove('show'), 4500);
+  return 'MOA-' + Date.now() + '-' +
+    Math.random().toString(36).substring(2, 12);
 }
 
-function esc(v) {
-  return String(v ?? '').replace(/[&<>"']/g, c => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#039;'
-  })[c]);
+function getDeviceId() {
+  let id = localStorage.getItem(STORAGE.deviceId);
+
+  if (!id) {
+    id = createDeviceId();
+    localStorage.setItem(STORAGE.deviceId, id);
+  }
+
+  return id;
 }
 
-function today() {
-  const p = new Intl.DateTimeFormat('en-CA', {
+function getDeviceName() {
+  let name = localStorage.getItem(STORAGE.deviceName);
+
+  if (!name) {
+    const ua = navigator.userAgent || '';
+    let browser = 'Browser';
+
+    if (ua.includes('Edg/')) browser = 'Microsoft Edge';
+    else if (ua.includes('Chrome/')) browser = 'Google Chrome';
+    else if (ua.includes('Firefox/')) browser = 'Firefox';
+    else if (ua.includes('Safari/')) browser = 'Safari';
+
+    name = browser + ' - ' + (navigator.platform || 'Device');
+    localStorage.setItem(STORAGE.deviceName, name);
+  }
+
+  return name;
+}
+
+/* =========================
+   4. HTML HELPERS
+   ========================= */
+
+function byId(id) {
+  return document.getElementById(id);
+}
+
+function setText(id, value) {
+  const el = byId(id);
+  if (el) el.textContent = value == null ? '' : String(value);
+}
+
+function setValue(id, value) {
+  const el = byId(id);
+  if (el) el.value = value == null ? '' : value;
+}
+
+function getValue(id) {
+  const el = byId(id);
+  return el ? String(el.value || '').trim() : '';
+}
+
+function showElement(id, display = '') {
+  const el = byId(id);
+  if (el) {
+    el.hidden = false;
+    el.style.display = display;
+  }
+}
+
+function hideElement(id) {
+  const el = byId(id);
+  if (el) {
+    el.hidden = true;
+    el.style.display = 'none';
+  }
+}
+
+function setButtonLoading(id, loading, loadingText = 'Please wait...') {
+  const button = byId(id);
+  if (!button) return;
+
+  if (loading) {
+    if (!button.dataset.originalText) {
+      button.dataset.originalText = button.textContent;
+    }
+    button.disabled = true;
+    button.textContent = loadingText;
+  } else {
+    button.disabled = false;
+
+    if (button.dataset.originalText) {
+      button.textContent = button.dataset.originalText;
+      delete button.dataset.originalText;
+    }
+  }
+}
+
+function esc(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+function formatNumber(value) {
+  return Number(value || 0).toLocaleString('en-PH');
+}
+
+function todayString() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Manila',
     year: 'numeric',
     month: '2-digit',
     day: '2-digit'
   }).formatToParts(new Date());
 
-  const d = {};
-  p.forEach(x => d[x.type] = x.value);
+  const obj = {};
+  parts.forEach(p => obj[p.type] = p.value);
 
-  return `${d.year}-${d.month}-${d.day}`;
+  return `${obj.year}-${obj.month}-${obj.day}`;
 }
 
-function currentMonth() {
-  return today().slice(0, 7);
+function currentMonthString() {
+  return todayString().substring(0, 7);
 }
 
-function deviceName() {
-  const ua = navigator.userAgent;
+/* =========================
+   5. NOTIFICATIONS
+   ========================= */
 
-  if (/Android/i.test(ua)) return 'Android Device';
-  if (/iPhone|iPad/i.test(ua)) return 'iPhone/iPad';
+function notify(message, type = 'info') {
+  const toast = byId('toast');
 
-  return 'Computer';
-}
-
-/* =========================================================
-   API COMMUNICATION
-   Requests are queued to prevent overlapping iframe posts.
-   ========================================================= */
-
-const requestQueue = [];
-let activeRequest = null;
-
-function startNextRequest() {
-  if (activeRequest || !requestQueue.length) return;
-
-  const req = requestQueue.shift();
-  activeRequest = req;
-
-  const frame = $('apiFrame');
-  const form = $('apiForm');
-  const payload = $('apiPayload');
-
-  if (!frame || !form || !payload) {
-    activeRequest = null;
-    req.reject(new Error('API iframe or form is missing from index.html.'));
-    startNextRequest();
+  if (!toast) {
+    alert(message);
     return;
   }
 
-  const requestId = crypto.randomUUID
-    ? crypto.randomUUID()
-    : 'REQ-' + Date.now() + '-' + Math.random();
+  toast.textContent = message;
+  toast.className = 'toast show ' + type;
 
-  req.requestId = requestId;
+  clearTimeout(notify.timer);
 
-  const timeout = setTimeout(() => {
-    if (activeRequest !== req) return;
-
-    activeRequest = null;
-    req.reject(new Error(
-      'Server did not respond. Check Apps Script deployment and Executions.'
-    ));
-
-    startNextRequest();
-  }, 30000);
-
-  req.timeout = timeout;
-
-  payload.value = JSON.stringify({
-    ...req.data,
-    requestId,
-    token: state.token,
-    deviceId: state.deviceId,
-    deviceName: deviceName()
-  });
-
-  form.action = API_URL;
-  form.method = 'POST';
-  form.target = 'apiFrame';
-
-  try {
-    form.submit();
-  } catch (err) {
-    clearTimeout(timeout);
-    activeRequest = null;
-    req.reject(err);
-    startNextRequest();
-  }
+  notify.timer = setTimeout(() => {
+    toast.classList.remove('show');
+  }, 3500);
 }
 
-window.addEventListener('message', event => {
-  const response = event.data;
+/* =========================
+   6. API REQUEST QUEUE
+   ========================= */
 
-  if (!response || response.type !== 'MOA_API_RESULT') return;
-  if (!activeRequest) return;
-  if (response.requestId !== activeRequest.requestId) return;
-
-  const req = activeRequest;
-
-  clearTimeout(req.timeout);
-  activeRequest = null;
-
-  req.resolve(response.data);
-
-  startNextRequest();
-});
+/*
+  Requests are queued and processed one at a time.
+  This prevents iframe requests from replacing each other.
+*/
 
 function api(data) {
   return new Promise((resolve, reject) => {
-    requestQueue.push({ data, resolve, reject });
-    startNextRequest();
+    requestQueue.push({
+      data,
+      resolve,
+      reject
+    });
+
+    processRequestQueue();
   });
 }
 
-async function call(action, data = {}) {
-  const result = await api({
-    action,
-    ...data
-  });
+async function processRequestQueue() {
+  if (requestRunning) return;
+  if (!requestQueue.length) return;
 
-  if (!result || typeof result !== 'object') {
-    throw new Error('Invalid server response.');
-  }
+  requestRunning = true;
 
-  if (result.auth === false) {
-    logoutLocal();
-    throw new Error(result.message || 'Session expired.');
-  }
-
-  return result;
-}
-
-/* =========================================================
-   SCREEN MANAGEMENT
-   ========================================================= */
-
-function screen(name) {
-  hide('loginView');
-  hide('activationView');
-  hide('appView');
-
-  show(name);
-}
-
-function showTab(name) {
-  document.querySelectorAll('.tabpane').forEach(el => {
-    el.classList.toggle('hidden', el.id !== 'tab-' + name);
-  });
-
-  document.querySelectorAll('.tab').forEach(el => {
-    el.classList.toggle('active', el.dataset.tab === name);
-  });
-
-  if (name === 'dashboard') loadDashboard();
-  if (name === 'entry') loadDoctors();
-  if (name === 'records') loadAccomplishments();
-  if (name === 'reports') loadReports();
-  if (name === 'settings') loadAdminData();
-}
-
-/* =========================================================
-   INITIALIZATION
-   ========================================================= */
-
-async function init() {
-  value('entryDate', today());
-  value('reportMonth', currentMonth());
+  const request = requestQueue.shift();
 
   try {
-    if (state.token) {
-      const result = await call('dashboard');
+    const result = await sendApiRequest(request.data);
+    request.resolve(result);
+  } catch (error) {
+    request.reject(error);
+  } finally {
+    requestRunning = false;
 
-      if (result.success) {
-        await enterApp();
-        return;
+    if (requestQueue.length) {
+      setTimeout(processRequestQueue, 0);
+    }
+  }
+}
+
+function sendApiRequest(data) {
+  return new Promise((resolve, reject) => {
+    const frame = byId('apiFrame');
+    const form = byId('apiForm');
+    const payloadInput = byId('apiPayload');
+
+    if (!frame || !form || !payloadInput) {
+      reject(new Error(
+        'API connection elements are missing. Check apiFrame, apiForm and apiPayload in index.html.'
+      ));
+      return;
+    }
+
+    const requestId =
+      'req-' + Date.now() + '-' + (++requestCounter);
+
+    const payload = {
+      ...data,
+      appId: APP_ID,
+      token: sessionToken,
+      deviceId: getDeviceId(),
+      deviceName: getDeviceName(),
+      requestId
+    };
+
+    let finished = false;
+
+    const cleanup = () => {
+      window.removeEventListener('message', onMessage);
+      clearTimeout(timeout);
+      activeRequest = null;
+    };
+
+    const finish = (callback, value) => {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      callback(value);
+    };
+
+    const onMessage = event => {
+      const message = event.data;
+
+      if (!message || typeof message !== 'object') return;
+      if (message.type !== 'MOA_API_RESULT') return;
+      if (String(message.requestId || '') !== requestId) return;
+
+      finish(resolve, message.data || {});
+    };
+
+    const timeout = setTimeout(() => {
+      finish(
+        reject,
+        new Error('The server did not respond within 30 seconds. Please try again.')
+      );
+    }, REQUEST_TIMEOUT);
+
+    activeRequest = { requestId, reject: error => finish(reject, error) };
+
+    window.addEventListener('message', onMessage);
+
+    try {
+      payloadInput.value = JSON.stringify(payload);
+      form.action = API_URL;
+      form.method = 'POST';
+      form.target = 'apiFrame';
+      form.submit();
+    } catch (error) {
+      finish(reject, error);
+    }
+  });
+}
+
+/* =========================
+   7. API RESPONSE HELPERS
+   ========================= */
+
+function isSuccess(result) {
+  return !!(
+    result &&
+    (
+      result.success === true ||
+      result.status === 'success'
+    )
+  );
+}
+
+function responseMessage(result, fallback = 'Request failed.') {
+  if (!result) return fallback;
+
+  return result.message ||
+    result.error ||
+    result.msg ||
+    fallback;
+}
+
+async function call(action, fields = {}) {
+  const result = await api({
+    action,
+    ...fields
+  });
+
+  if (result && result.success === false) {
+    throw new Error(responseMessage(result));
+  }
+
+  return result || {};
+}
+
+/* =========================
+   8. SCREEN NAVIGATION
+   ========================= */
+
+function showScreen(screen) {
+  const screens = [
+    'loginView',
+    'firstAdmin',
+    'activationView',
+    'appView'
+  ];
+
+  screens.forEach(id => hideElement(id));
+
+  if (screen === 'login') showElement('loginView');
+  if (screen === 'setup') showElement('firstAdmin');
+  if (screen === 'activation') showElement('activationView');
+  if (screen === 'app') showElement('appView');
+}
+
+function showTab(tabName) {
+  currentTab = tabName;
+
+  document.querySelectorAll('[data-tab]').forEach(button => {
+    button.classList.toggle(
+      'active',
+      button.dataset.tab === tabName
+    );
+  });
+
+  ['entry', 'records', 'reports', 'settings'].forEach(tab => {
+    const section = byId('tab-' + tab);
+
+    if (section) {
+      section.hidden = tab !== tabName;
+      section.style.display = tab === tabName ? '' : 'none';
+    }
+  });
+
+  if (tabName === 'records') {
+    loadAccomplishments();
+  }
+
+  if (tabName === 'reports') {
+    loadReports();
+  }
+
+  if (tabName === 'settings' && isAdmin()) {
+    loadAdminData();
+  }
+}
+
+/* =========================
+   9. ROLE HELPERS
+   ========================= */
+
+function isAdmin() {
+  return String(currentUser.role || '').toUpperCase() === 'ADMIN';
+}
+
+function applyRolePermissions() {
+  const settingsTab = document.querySelector('[data-tab="settings"]');
+
+  if (settingsTab) {
+    settingsTab.style.display = isAdmin() ? '' : 'none';
+  }
+
+  if (!isAdmin() && currentTab === 'settings') {
+    showTab('entry');
+  }
+}
+
+/* =========================
+   10. INITIALIZATION
+   ========================= */
+
+async function init() {
+  const dateInput = byId('entryDate');
+
+  if (dateInput && !dateInput.value) {
+    dateInput.value = todayString();
+  }
+
+  const monthInput = byId('reportMonth');
+
+  if (monthInput && !monthInput.value) {
+    monthInput.value = currentMonthString();
+  }
+
+  bindEvents();
+
+  try {
+    const result = await call('bootstrapStatus');
+
+    if (result.needsSetup || result.adminExists === false) {
+      showScreen('setup');
+      return;
+    }
+
+    if (sessionToken) {
+      try {
+        const loginResult = await call('bootstrapStatus');
+
+        if (loginResult.authenticated || loginResult.loggedIn) {
+          currentUser = {
+            username: loginResult.username || currentUser.username,
+            role: loginResult.role || currentUser.role
+          };
+
+          enterApp();
+          return;
+        }
+      } catch (error) {
+        console.warn('Session restore failed:', error);
       }
     }
 
-    logoutLocal();
+    clearSession();
+    showScreen('login');
 
-    const result = await api({
-      action: 'bootstrapStatus',
-      deviceId: state.deviceId,
-      deviceName: deviceName()
-    });
-
-    screen('loginView');
-
-    if (result.success && result.needsAdmin) {
-      show('firstAdmin');
-    } else {
-      hide('firstAdmin');
-    }
-
-  } catch (err) {
-    console.error('INITIALIZATION ERROR:', err);
-    screen('loginView');
-    notify(err.message, 'error');
+  } catch (error) {
+    console.error(error);
+    showScreen('login');
+    notify('Unable to connect to the server. Check your internet connection.', 'error');
   }
 }
 
-/* =========================================================
-   FIRST ADMIN SETUP
-   ========================================================= */
+/* =========================
+   11. EVENT LISTENERS
+   ========================= */
 
-async function setupAdmin() {
-  const username = $('newAdminUser')?.value.trim() || '';
-  const password = $('newAdminPass')?.value || '';
+function bindEvents() {
+  const bindClick = (id, callback) => {
+    const el = byId(id);
+    if (el) el.addEventListener('click', callback);
+  };
+
+  bindClick('loginBtn', login);
+  bindClick('setupAdminBtn', setupFirstAdmin);
+  bindClick('activateBtn', activateDevice);
+  bindClick('backLogin', () => showScreen('login'));
+  bindClick('logoutBtn', logout);
+
+  bindClick('saveEntryBtn', saveAccomplishment);
+  bindClick('loadReportBtn', loadReports);
+
+  bindClick('addDoctorBtn', saveDoctor);
+  bindClick('createUserBtn', createUser);
+  bindClick('createCodeBtn', createActivationCode);
+  bindClick('loadDevicesBtn', loadDevices);
+
+  document.querySelectorAll('[data-tab]').forEach(button => {
+    button.addEventListener('click', () => {
+      showTab(button.dataset.tab);
+    });
+  });
+
+  const doctorSelect = byId('doctorSelect');
+
+  if (doctorSelect) {
+    doctorSelect.addEventListener('change', updateSelectedDoctor);
+  }
+
+  const reportMonth = byId('reportMonth');
+
+  if (reportMonth) {
+    reportMonth.addEventListener('change', () => {
+      // Report loads only when the user presses Load Report.
+    });
+  }
+}
+
+/* =========================
+   12. FIRST ADMIN SETUP
+   ========================= */
+
+async function setupFirstAdmin() {
+  const username = getValue('newAdminUser');
+  const password = getValue('newAdminPass');
 
   if (username.length < 4) {
     notify('Username must be at least 4 characters.', 'error');
@@ -295,243 +540,330 @@ async function setupAdmin() {
     return;
   }
 
+  setButtonLoading('setupAdminBtn', true, 'Creating admin...');
+
   try {
-    const result = await api({
-      action: 'setupAdmin',
+    const result = await call('setupAdmin', {
       username,
-      password,
-      deviceId: state.deviceId,
-      deviceName: deviceName()
+      password
     });
 
-    if (!result.success) {
-      notify(result.message || 'Administrator setup failed.', 'error');
-      return;
+    if (!isSuccess(result)) {
+      throw new Error(responseMessage(result, 'Admin setup failed.'));
     }
 
-    value('loginUser', username);
-    value('loginPass', '');
+    notify('Administrator account created successfully.', 'success');
 
-    hide('firstAdmin');
+    setValue('loginUser', username);
+    setValue('loginPass', '');
 
-    notify('Administrator created. Please sign in.', 'success');
+    showScreen('login');
 
-  } catch (err) {
-    notify(err.message, 'error');
+  } catch (error) {
+    notify(error.message, 'error');
+  } finally {
+    setButtonLoading('setupAdminBtn', false);
   }
 }
 
-/* =========================================================
-   LOGIN
-   ========================================================= */
+/* =========================
+   13. LOGIN
+   ========================= */
 
 async function login() {
-  const username = $('loginUser')?.value.trim() || '';
-  const password = $('loginPass')?.value || '';
+  const username = getValue('loginUser');
+  const password = getValue('loginPass');
 
   if (!username || !password) {
     notify('Enter your username and password.', 'error');
     return;
   }
 
-  const button = $('loginBtn');
-
-  if (button) {
-    button.disabled = true;
-    button.textContent = 'Signing in...';
-  }
+  setButtonLoading('loginBtn', true, 'Signing in...');
 
   try {
-    const result = await api({
-      action: 'login',
+    const result = await call('login', {
       username,
-      password,
-      deviceId: state.deviceId,
-      deviceName: deviceName()
+      password
     });
 
-    if (!result.success) {
-      notify(result.message || 'Invalid username or password.', 'error');
+    if (!isSuccess(result)) {
+      throw new Error(responseMessage(result, 'Login failed.'));
+    }
+
+    sessionToken =
+      result.token ||
+      result.sessionToken ||
+      '';
+
+    if (!sessionToken) {
+      throw new Error('Login response did not contain a session token.');
+    }
+
+    currentUser = {
+      username: result.username || username,
+      role: result.role || 'USER'
+    };
+
+    localStorage.setItem(STORAGE.token, sessionToken);
+    localStorage.setItem(STORAGE.username, currentUser.username);
+    localStorage.setItem(STORAGE.role, currentUser.role);
+
+    if (result.needsActivation === true) {
+      showScreen('activation');
+      notify('Please activate this device.', 'info');
       return;
     }
 
-    state.token = result.token;
-    state.user = result.user;
+    enterApp();
 
-    localStorage.setItem('moa_token', state.token);
-    localStorage.setItem('moa_user', JSON.stringify(state.user));
-
-    if (result.needsActivation) {
-      screen('activationView');
-      notify('Activate this device to continue.');
-      return;
-    }
-
-    await enterApp();
-
-  } catch (err) {
-    console.error('LOGIN ERROR:', err);
-    notify(err.message, 'error');
-
+  } catch (error) {
+    notify(error.message, 'error');
   } finally {
-    if (button) {
-      button.disabled = false;
-      button.textContent = 'Sign in';
-    }
+    setButtonLoading('loginBtn', false);
   }
 }
 
-/* =========================================================
-   DEVICE ACTIVATION
-   ========================================================= */
+/* =========================
+   14. DEVICE ACTIVATION
+   ========================= */
 
 async function activateDevice() {
-  const code = $('activationCode')?.value.trim().toUpperCase() || '';
+  const code = getValue('activationCode');
 
   if (!code) {
     notify('Enter your activation code.', 'error');
     return;
   }
 
-  try {
-    const result = await call('activate', { code });
+  setButtonLoading('activateBtn', true, 'Activating...');
 
-    if (!result.success) {
-      notify(result.message || 'Activation failed.', 'error');
-      return;
+  try {
+    const result = await call('activate', {
+      code
+    });
+
+    if (!isSuccess(result)) {
+      throw new Error(responseMessage(result, 'Activation failed.'));
     }
 
     notify('Device activated successfully.', 'success');
-    await enterApp();
+    enterApp();
 
-  } catch (err) {
-    notify(err.message, 'error');
+  } catch (error) {
+    notify(error.message, 'error');
+  } finally {
+    setButtonLoading('activateBtn', false);
   }
 }
 
-/* =========================================================
-   ENTER APP
-   ========================================================= */
+/* =========================
+   15. ENTER APPLICATION
+   ========================= */
+
+/*
+  Load doctors first because the entry form needs the doctor list.
+  Dashboard and records are refreshed in the background.
+*/
 
 async function enterApp() {
-  screen('appView');
+  showScreen('app');
 
-  text('hello', 'Welcome, ' + (state.user?.username || ''));
+  setText('hello', 'Hello, ' + (currentUser.username || 'User'));
 
-  const isAdmin = state.user?.role === 'ADMIN';
+  applyRolePermissions();
 
-  document.querySelectorAll('.admin-only').forEach(el => {
-    el.classList.toggle('hidden', !isAdmin);
-  });
+  const dateInput = byId('entryDate');
 
-  await Promise.all([
-    loadDashboard(),
-    loadDoctors(),
-    loadAccomplishments()
-  ]);
-
-  if (isAdmin) {
-    await loadAdminData();
+  if (dateInput && !dateInput.value) {
+    dateInput.value = todayString();
   }
 
-  showTab('entry');
+  try {
+    await loadDoctors();
+
+    showTab('entry');
+
+    // Do not make the entry screen wait for these requests.
+    loadDashboard().catch(error => {
+      console.warn('Dashboard refresh:', error);
+    });
+
+    loadAccomplishments().catch(error => {
+      console.warn('Records refresh:', error);
+    });
+
+    if (isAdmin()) {
+      loadAdminData().catch(error => {
+        console.warn('Admin data refresh:', error);
+      });
+    }
+
+  } catch (error) {
+    notify('Unable to load doctors: ' + error.message, 'error');
+  }
 }
 
-/* =========================================================
-   DASHBOARD
-   ========================================================= */
+/* =========================
+   16. SESSION MANAGEMENT
+   ========================= */
+
+function clearSession() {
+  sessionToken = '';
+
+  currentUser = {
+    username: '',
+    role: ''
+  };
+
+  localStorage.removeItem(STORAGE.token);
+  localStorage.removeItem(STORAGE.username);
+  localStorage.removeItem(STORAGE.role);
+}
+
+async function logout() {
+  try {
+    if (sessionToken) {
+      await call('logout');
+    }
+  } catch (error) {
+    console.warn('Logout request:', error);
+  }
+
+  clearSession();
+  showScreen('login');
+  notify('You have been logged out.', 'success');
+}
+
+/* =========================
+   17. DASHBOARD
+   ========================= */
 
 async function loadDashboard() {
-  try {
-    const result = await call('dashboard');
+  const result = await call('dashboard');
 
-    if (!result.success) {
-      notify(result.message || 'Dashboard loading failed.', 'error');
-      return;
-    }
+  const data = result.dashboard || result.data || result;
 
-    text('todayPatients', result.todayPatients || 0);
-    text('monthPatients', result.monthPatients || 0);
-    text('doctorCount', result.doctorCount || 0);
-    text('totalRecords', result.totalRecords || 0);
+  setText('todayPatients',
+    formatNumber(data.todayPatients || 0));
 
-  } catch (err) {
-    console.error('DASHBOARD:', err);
-  }
+  setText('monthPatients',
+    formatNumber(data.monthPatients || 0));
+
+  setText('totalRecords',
+    formatNumber(data.totalRecords || 0));
+
+  setText('doctorCount',
+    formatNumber(data.doctorCount || 0));
+
+  return result;
 }
 
-/* =========================================================
-   DOCTORS
-   ========================================================= */
+/* =========================
+   18. DOCTORS
+   ========================= */
 
 async function loadDoctors() {
-  try {
-    const result = await call('listDoctors');
+  const result = await call('listDoctors');
 
-    if (!result.success) return;
+  const doctors = Array.isArray(result)
+    ? result
+    : (result.doctors || result.records || result.data || []);
 
-    state.doctors = result.doctors || [];
+  const select = byId('doctorSelect');
 
-    const select = $('doctorSelect');
+  if (select) {
+    const previousValue = select.value;
 
-    if (select) {
-      const current = select.value;
+    select.innerHTML =
+      '<option value="">Select doctor</option>';
 
-      select.innerHTML =
-        '<option value="">Select doctor</option>' +
-        state.doctors.map(d => `
-          <option value="${esc(d.id)}"
-            data-specialization="${esc(d.specialization)}">
-            ${esc(d.name)} - ${esc(d.specialization)}
-          </option>
-        `).join('');
+    doctors.forEach(doctor => {
+      if (doctor.status && String(doctor.status).toUpperCase() !== 'ACTIVE') {
+        return;
+      }
 
-      select.value = current;
-      updateSpecialization();
-    }
+      const id = doctor.doctorId || doctor.id || doctor.doctor_id || '';
+      const name = doctor.name || doctor.doctorName || doctor.doctor || '';
+      const specialization =
+        doctor.specialization || doctor.specialty || '';
 
-    renderDoctors();
+      if (!name) return;
 
-  } catch (err) {
-    console.error('DOCTORS:', err);
+      const option = document.createElement('option');
+      option.value = id || name;
+      option.textContent = name;
+      option.dataset.name = name;
+      option.dataset.specialization = specialization;
+
+      select.appendChild(option);
+    });
+
+    if (previousValue) select.value = previousValue;
+  }
+
+  renderDoctorList(doctors);
+  doctorsLoaded = true;
+  updateSelectedDoctor();
+
+  return doctors;
+}
+
+function updateSelectedDoctor() {
+  const select = byId('doctorSelect');
+  const specialization = byId('specialization');
+
+  if (!select || !specialization) return;
+
+  const option = select.options[select.selectedIndex];
+
+  if (option && option.dataset) {
+    specialization.value = option.dataset.specialization || '';
   }
 }
 
-function updateSpecialization() {
-  const select = $('doctorSelect');
-  const option = select?.selectedOptions?.[0];
-
-  value('specialization', option?.dataset.specialization || '');
-}
-
-function renderDoctors() {
-  const container = $('doctorList');
+function renderDoctorList(doctors) {
+  const container = byId('doctorList');
   if (!container) return;
 
-  if (!state.doctors.length) {
-    container.innerHTML = '<p>No doctors registered.</p>';
+  if (!doctors || !doctors.length) {
+    container.innerHTML = '<p>No doctors found.</p>';
     return;
   }
 
-  container.innerHTML = state.doctors.map(d => `
-    <div class="doctor-item">
-      <strong>${esc(d.name)}</strong>
-      <span>${esc(d.specialization)}</span>
-      <button type="button" onclick="deleteDoctor('${esc(d.id)}')">
-        Delete
-      </button>
-    </div>
-  `).join('');
+  container.innerHTML = doctors.map(doctor => {
+    const id = doctor.doctorId || doctor.id || '';
+    const name = doctor.name || doctor.doctorName || '';
+    const spec = doctor.specialization || '';
+    const status = doctor.status || 'ACTIVE';
+
+    return `
+      <div class="list-item">
+        <div>
+          <strong>${esc(name)}</strong>
+          <small>${esc(spec)}</small>
+          <small>${esc(status)}</small>
+        </div>
+        <button type="button"
+          class="danger"
+          onclick="deleteDoctor('${esc(id)}')">
+          Delete
+        </button>
+      </div>
+    `;
+  }).join('');
 }
 
 async function saveDoctor() {
-  const name = $('doctorName')?.value.trim() || '';
-  const specialization = $('doctorSpec')?.value.trim() || '';
+  const name = getValue('doctorName');
+  const specialization = getValue('doctorSpec');
 
   if (!name || !specialization) {
-    notify('Enter doctor name and specialization.', 'error');
+    notify('Enter the doctor name and specialization.', 'error');
     return;
   }
+
+  setButtonLoading('addDoctorBtn', true, 'Saving...');
 
   try {
     const result = await call('saveDoctor', {
@@ -539,232 +871,344 @@ async function saveDoctor() {
       specialization
     });
 
-    if (!result.success) {
-      notify(result.message || 'Unable to save doctor.', 'error');
-      return;
+    if (!isSuccess(result)) {
+      throw new Error(responseMessage(result, 'Unable to save doctor.'));
     }
 
-    value('doctorName', '');
-    value('doctorSpec', '');
+    setValue('doctorName', '');
+    setValue('doctorSpec', '');
 
     await loadDoctors();
-    await loadDashboard();
 
     notify('Doctor saved successfully.', 'success');
 
-  } catch (err) {
-    notify(err.message, 'error');
+  } catch (error) {
+    notify(error.message, 'error');
+  } finally {
+    setButtonLoading('addDoctorBtn', false);
   }
 }
 
-async function deleteDoctor(id) {
-  if (!confirm('Are you sure you want to disable this doctor?')) return;
+async function deleteDoctor(doctorId) {
+  if (!doctorId) {
+    notify('Doctor ID is missing.', 'error');
+    return;
+  }
+
+  if (!confirm('Are you sure you want to delete this doctor?')) return;
 
   try {
-    const result = await call('deleteDoctor', { id });
+    const result = await call('deleteDoctor', {
+      doctorId
+    });
 
-    if (!result.success) {
-      notify(result.message, 'error');
-      return;
+    if (!isSuccess(result)) {
+      throw new Error(responseMessage(result, 'Unable to delete doctor.'));
     }
 
     await loadDoctors();
-    await loadDashboard();
+    notify('Doctor deleted.', 'success');
 
-    notify('Doctor disabled.', 'success');
-
-  } catch (err) {
-    notify(err.message, 'error');
+  } catch (error) {
+    notify(error.message, 'error');
   }
 }
 
-/* =========================================================
-   ACCOMPLISHMENT ENTRY
-   ========================================================= */
+/* =========================
+   19. SAVE ACCOMPLISHMENT
+   ========================= */
+
+/*
+  The save request is sent first.
+  Success is displayed only after the backend confirms it.
+  Dashboard and records refresh afterward without blocking the user.
+*/
 
 async function saveAccomplishment() {
-  const date = $('entryDate')?.value || today();
-  const doctorId = $('doctorSelect')?.value || '';
-  const patients = Number($('patientCount')?.value);
+  const date = getValue('entryDate');
+  const doctorSelect = byId('doctorSelect');
+  const doctorValue = getValue('doctorSelect');
+  const specialization = getValue('specialization');
+  const patientCount = Number(getValue('patientCount'));
 
-  if (!doctorId) {
-    notify('Please select a doctor.', 'error');
+  if (!date) {
+    notify('Select the accomplishment date.', 'error');
     return;
   }
 
-  if (!Number.isInteger(patients) || patients < 0) {
-    notify('Enter a valid number of patients.', 'error');
+  if (!doctorValue) {
+    notify('Select a doctor.', 'error');
     return;
   }
+
+  if (!Number.isInteger(patientCount) || patientCount < 0) {
+    notify('Enter a valid patient count.', 'error');
+    return;
+  }
+
+  const selectedOption = doctorSelect
+    ? doctorSelect.options[doctorSelect.selectedIndex]
+    : null;
+
+  const doctorName = selectedOption
+    ? (selectedOption.dataset.name || selectedOption.textContent)
+    : doctorValue;
+
+  const doctorId = selectedOption
+    ? (selectedOption.value || doctorValue)
+    : doctorValue;
+
+  const button = byId('saveEntryBtn');
+
+  if (button && button.disabled) return;
+
+  setButtonLoading('saveEntryBtn', true, 'Saving...');
+
+  setText('syncStatus', 'Saving accomplishment...');
 
   try {
     const result = await call('saveAccomplishment', {
       date,
       doctorId,
-      patients
+      doctorName,
+      specialization,
+      patientCount,
+      patients: patientCount
     });
 
-    if (!result.success) {
-      if (result.activationRequired) screen('activationView');
-      notify(result.message || 'Unable to save accomplishment.', 'error');
-      return;
+    if (!isSuccess(result)) {
+      throw new Error(responseMessage(result, 'Unable to save accomplishment.'));
     }
 
-    value('patientCount', '0');
-    text('syncStatus', 'Successfully synced');
+    setText('syncStatus', 'Saved successfully');
+
+    setValue('patientCount', '');
 
     notify('Accomplishment saved successfully.', 'success');
 
-    await Promise.all([
-      loadDashboard(),
-      loadAccomplishments()
-    ]);
-
-  } catch (err) {
-    notify(err.message, 'error');
-  }
-}
-
-/* =========================================================
-   RECORDS
-   ========================================================= */
-
-async function loadAccomplishments() {
-  try {
-    const result = await call('listAccomplishments', {
-      month: currentMonth()
+    // Refresh in the background. Do not delay the save confirmation.
+    loadDashboard().catch(error => {
+      console.warn('Dashboard refresh failed:', error);
     });
 
-    if (!result.success) return;
+    loadAccomplishments().catch(error => {
+      console.warn('Records refresh failed:', error);
+    });
 
-    state.records = result.records || [];
-    renderAccomplishments();
+  } catch (error) {
+    setText('syncStatus', 'Save failed');
+    notify(error.message, 'error');
 
-  } catch (err) {
-    console.error('RECORDS:', err);
+  } finally {
+    setButtonLoading('saveEntryBtn', false);
   }
 }
 
-function renderAccomplishments() {
-  const container = $('recentRows');
-  if (!container) return;
+/* =========================
+   20. ACCOMPLISHMENT RECORDS
+   ========================= */
 
-  if (!state.records.length) {
-    container.innerHTML =
-      '<tr><td colspan="4">No accomplishment records found.</td></tr>';
+async function loadAccomplishments() {
+  const result = await call('listAccomplishments');
+
+  const records = Array.isArray(result)
+    ? result
+    : (result.records || result.accomplishments || result.data || []);
+
+  renderAccomplishments(records);
+
+  return records;
+}
+
+function renderAccomplishments(records) {
+  const tbody = byId('recentRows');
+  if (!tbody) return;
+
+  if (!records || !records.length) {
+    tbody.innerHTML =
+      '<tr><td colspan="5">No accomplishment records found.</td></tr>';
     return;
   }
 
-  container.innerHTML = state.records.map(r => `
-    <tr>
-      <td>${esc(r.date)}</td>
-      <td>${esc(r.doctor)}</td>
-      <td>${esc(r.specialization)}</td>
-      <td>${Number(r.patients || 0)}</td>
-    </tr>
-  `).join('');
+  tbody.innerHTML = records.map(record => {
+    const date = record.date || record.accomplishmentDate || '';
+    const doctor = record.doctorName || record.doctor || '';
+    const specialization = record.specialization || '';
+    const patients = record.patientCount ?? record.patients ?? 0;
+
+    return `
+      <tr>
+        <td>${esc(date)}</td>
+        <td>${esc(doctor)}</td>
+        <td>${esc(specialization)}</td>
+        <td>${esc(formatNumber(patients))}</td>
+      </tr>
+    `;
+  }).join('');
 }
 
-/* =========================================================
-   REPORTS
-   ========================================================= */
+/* =========================
+   21. REPORTS
+   ========================= */
 
 async function loadReports() {
-  const month = $('reportMonth')?.value || currentMonth();
+  const month = getValue('reportMonth') || currentMonthString();
+
+  setButtonLoading('loadReportBtn', true, 'Loading...');
 
   try {
-    const result = await call('reports', { month });
+    const result = await call('reports', {
+      month
+    });
 
-    if (!result.success) {
-      notify(result.message || 'Report loading failed.', 'error');
-      return;
-    }
+    const data = result.report || result.data || result;
 
-    state.report = result;
+    setText('reportTotal',
+      formatNumber(data.totalPatients || data.total || 0));
 
-    text('reportTotal', result.totalPatients || 0);
+    renderDoctorReports(
+      data.doctorReports ||
+      data.byDoctor ||
+      data.doctors ||
+      []
+    );
 
-    const doctors = $('doctorReportRows');
-    if (doctors) {
-      doctors.innerHTML = (result.byDoctor || []).map(r => `
-        <tr>
-          <td>${esc(r.doctor)}</td>
-          <td>${esc(r.specialization)}</td>
-          <td>${Number(r.patients || 0)}</td>
-          <td>${Number(r.entries || 0)}</td>
-        </tr>
-      `).join('');
-    }
+    renderDayReports(
+      data.dayReports ||
+      data.byDay ||
+      data.days ||
+      []
+    );
 
-    const days = $('dayReportRows');
-    if (days) {
-      days.innerHTML = (result.byDay || []).map(r => `
-        <tr>
-          <td>${esc(r.date)}</td>
-          <td>${Number(r.patients || 0)}</td>
-        </tr>
-      `).join('');
-    }
-
-  } catch (err) {
-    notify(err.message, 'error');
+  } catch (error) {
+    notify(error.message, 'error');
+  } finally {
+    setButtonLoading('loadReportBtn', false);
   }
 }
 
-/* =========================================================
-   ADMIN DATA
-   ========================================================= */
+function renderDoctorReports(rows) {
+  const tbody = byId('doctorReportRows');
+  if (!tbody) return;
+
+  if (!rows.length) {
+    tbody.innerHTML =
+      '<tr><td colspan="3">No report data found.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = rows.map(row => {
+    const name = row.doctorName || row.doctor || row.name || '';
+    const specialization = row.specialization || '';
+    const total = row.totalPatients || row.patients || row.total || 0;
+
+    return `
+      <tr>
+        <td>${esc(name)}</td>
+        <td>${esc(specialization)}</td>
+        <td>${esc(formatNumber(total))}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function renderDayReports(rows) {
+  const tbody = byId('dayReportRows');
+  if (!tbody) return;
+
+  if (!rows.length) {
+    tbody.innerHTML =
+      '<tr><td colspan="3">No daily report data found.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = rows.map(row => {
+    const date = row.date || row.day || '';
+    const total = row.totalPatients || row.patients || row.total || 0;
+
+    return `
+      <tr>
+        <td>${esc(date)}</td>
+        <td>${esc(formatNumber(total))}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
+/* =========================
+   22. ADMIN DATA
+   ========================= */
 
 async function loadAdminData() {
-  if (state.user?.role !== 'ADMIN') return;
+  if (!isAdmin()) return;
 
-  await Promise.all([
+  await Promise.allSettled([
     loadUsers(),
-    loadActivations(),
+    loadActivationCodes(),
     loadDevices()
   ]);
 }
 
-/* =========================================================
-   USERS
-   ========================================================= */
+/* =========================
+   23. USERS
+   ========================= */
 
 async function loadUsers() {
-  try {
-    const result = await call('listUsers');
+  const result = await call('listUsers');
 
-    if (!result.success) return;
+  const users = Array.isArray(result)
+    ? result
+    : (result.users || result.records || result.data || []);
 
-    state.users = result.users || [];
+  renderUsers(users);
+}
 
-    const container = $('userList');
-    if (!container) return;
+function renderUsers(users) {
+  const container = byId('userList');
+  if (!container) return;
 
-    container.innerHTML = state.users.map(u => `
-      <div class="user-item">
-        <strong>${esc(u.username)}</strong>
-        <span>${esc(u.role)} - ${esc(u.status)}</span>
+  if (!users.length) {
+    container.innerHTML = '<p>No users found.</p>';
+    return;
+  }
+
+  container.innerHTML = users.map(user => {
+    const id = user.userId || user.id || '';
+    const username = user.username || '';
+    const role = user.role || '';
+    const status = user.status || '';
+
+    return `
+      <div class="list-item">
+        <div>
+          <strong>${esc(username)}</strong>
+          <small>${esc(role)} · ${esc(status)}</small>
+        </div>
         <button type="button"
-          onclick="toggleUserStatus('${esc(u.id)}','${u.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE'}')">
-          ${u.status === 'ACTIVE' ? 'Disable' : 'Enable'}
+          onclick="changeUserStatus('${esc(id)}','${esc(status)}')">
+          ${String(status).toUpperCase() === 'ACTIVE' ? 'Deactivate' : 'Activate'}
         </button>
       </div>
-    `).join('');
-
-  } catch (err) {
-    console.error('USERS:', err);
-  }
+    `;
+  }).join('');
 }
 
 async function createUser() {
-  const username = $('createUsername')?.value.trim() || '';
-  const password = $('createPassword')?.value || '';
-  const role = $('createRole')?.value || 'USER';
+  const username = getValue('createUsername');
+  const password = getValue('createPassword');
+  const role = getValue('createRole') || 'USER';
 
-  if (!username || !password) {
-    notify('Enter username and password.', 'error');
+  if (username.length < 4) {
+    notify('Username must be at least 4 characters.', 'error');
     return;
   }
+
+  if (password.length < 12) {
+    notify('Password must be at least 12 characters.', 'error');
+    return;
+  }
+
+  setButtonLoading('createUserBtn', true, 'Creating...');
 
   try {
     const result = await call('createUser', {
@@ -773,209 +1217,254 @@ async function createUser() {
       role
     });
 
-    if (!result.success) {
-      notify(result.message, 'error');
-      return;
+    if (!isSuccess(result)) {
+      throw new Error(responseMessage(result, 'Unable to create user.'));
     }
 
-    value('createUsername', '');
-    value('createPassword', '');
+    setValue('createUsername', '');
+    setValue('createPassword', '');
 
     await loadUsers();
 
     notify('User created successfully.', 'success');
 
-  } catch (err) {
-    notify(err.message, 'error');
+  } catch (error) {
+    notify(error.message, 'error');
+  } finally {
+    setButtonLoading('createUserBtn', false);
   }
 }
 
-async function toggleUserStatus(id, status) {
-  if (!confirm('Set user status to ' + status + '?')) return;
+async function changeUserStatus(userId, currentStatus) {
+  if (!userId) return;
+
+  const newStatus =
+    String(currentStatus).toUpperCase() === 'ACTIVE'
+      ? 'INACTIVE'
+      : 'ACTIVE';
+
+  if (!confirm('Change this user status to ' + newStatus + '?')) return;
 
   try {
-    const result = await call('setUserStatus', { id, status });
+    const result = await call('setUserStatus', {
+      userId,
+      status: newStatus
+    });
 
-    if (!result.success) {
-      notify(result.message, 'error');
-      return;
+    if (!isSuccess(result)) {
+      throw new Error(responseMessage(result, 'Unable to update user.'));
     }
 
     await loadUsers();
     notify('User status updated.', 'success');
 
-  } catch (err) {
-    notify(err.message, 'error');
+  } catch (error) {
+    notify(error.message, 'error');
   }
 }
 
-/* =========================================================
-   ACTIVATION CODES
-   ========================================================= */
+/* =========================
+   24. ACTIVATION CODES
+   ========================= */
 
-async function loadActivations() {
-  try {
-    const result = await call('listActivations');
+async function loadActivationCodes() {
+  const result = await call('listActivations');
 
-    if (!result.success) return;
+  const codes = Array.isArray(result)
+    ? result
+    : (result.activations || result.codes || result.records || result.data || []);
 
-    state.codes = result.codes || [];
+  renderActivationCodes(codes);
+}
 
-    const container = $('codeList');
-    if (!container) return;
+function renderActivationCodes(codes) {
+  const container = byId('codeList');
+  if (!container) return;
 
-    container.innerHTML = state.codes.map(c => `
-      <div class="code-item">
-        <strong>${esc(c.code)}</strong>
-        <span>Uses: ${Number(c.uses || 0)} / ${Number(c.maxUses || 0)}</span>
-        <span>${esc(c.status)}</span>
+  if (!codes.length) {
+    container.innerHTML = '<p>No activation codes found.</p>';
+    return;
+  }
+
+  container.innerHTML = codes.map(code => {
+    const value = code.code || code.activationCode || '';
+    const status = code.status || '';
+    const uses = code.uses ?? 0;
+    const maxUses = code.maxUses ?? code.max_uses ?? 1;
+    const expiry = code.expiresAt || code.expiry || '';
+
+    return `
+      <div class="list-item">
+        <div>
+          <strong>${esc(value)}</strong>
+          <small>${esc(status)}</small>
+          <small>Uses: ${esc(uses)} / ${esc(maxUses)}</small>
+          <small>Expiry: ${esc(expiry || 'No expiry')}</small>
+        </div>
+        <button type="button"
+          onclick="copyActivationCode('${esc(value)}')">
+          Copy
+        </button>
       </div>
-    `).join('');
-
-  } catch (err) {
-    console.error('ACTIVATIONS:', err);
-  }
+    `;
+  }).join('');
 }
 
-async function createActivation() {
-  const code = $('newCode')?.value.trim().toUpperCase() || '';
-  const maxUses = Number($('maxUses')?.value || 1);
-  const expiresAt = $('codeExpiry')?.value || '';
+async function createActivationCode() {
+  const code = getValue('newCode');
+  const maxUses = Number(getValue('maxUses') || 1);
+  const expiry = getValue('codeExpiry');
 
   if (!Number.isInteger(maxUses) || maxUses < 1) {
     notify('Maximum uses must be at least 1.', 'error');
     return;
   }
 
+  setButtonLoading('createCodeBtn', true, 'Creating...');
+
   try {
     const result = await call('createActivation', {
       code,
       maxUses,
-      expiresAt
+      expiresAt: expiry
     });
 
-    if (!result.success) {
-      notify(result.message || 'Unable to create code.', 'error');
-      return;
+    if (!isSuccess(result)) {
+      throw new Error(responseMessage(result, 'Unable to create activation code.'));
     }
 
-    value('newCode', '');
-    value('maxUses', '1');
-    value('codeExpiry', '');
+    setValue('newCode', '');
+    setValue('maxUses', '1');
+    setValue('codeExpiry', '');
 
-    await loadActivations();
+    await loadActivationCodes();
 
-    notify(
-      result.createdCode
-        ? 'Activation code: ' + result.createdCode
-        : 'Activation code created.',
-      'success'
-    );
+    notify('Activation code created successfully.', 'success');
 
-  } catch (err) {
-    notify(err.message, 'error');
+  } catch (error) {
+    notify(error.message, 'error');
+  } finally {
+    setButtonLoading('createCodeBtn', false);
   }
 }
 
-/* =========================================================
-   DEVICES
-   ========================================================= */
+async function copyActivationCode(code) {
+  try {
+    await navigator.clipboard.writeText(code);
+    notify('Activation code copied.', 'success');
+  } catch (error) {
+    prompt('Copy activation code:', code);
+  }
+}
+
+/* =========================
+   25. DEVICES
+   ========================= */
 
 async function loadDevices() {
-  try {
-    const result = await call('listDevices');
+  const result = await call('listDevices');
 
-    if (!result.success) return;
+  const devices = Array.isArray(result)
+    ? result
+    : (result.devices || result.records || result.data || []);
 
-    state.devices = result.devices || [];
+  renderDevices(devices);
+}
 
-    const container = $('deviceList');
-    if (!container) return;
+function renderDevices(devices) {
+  const container = byId('deviceList');
+  if (!container) return;
 
-    container.innerHTML = state.devices.map(d => `
-      <div class="device-item">
-        <strong>${esc(d.username)}</strong>
-        <span>${esc(d.name)}</span>
-        <span>${esc(d.status)}</span>
-        <small>${esc(d.lastSeen || '')}</small>
+  if (!devices.length) {
+    container.innerHTML = '<p>No registered devices found.</p>';
+    return;
+  }
+
+  container.innerHTML = devices.map(device => {
+    const name = device.deviceName || device.name || 'Unknown device';
+    const status = device.status || '';
+    const user = device.username || '';
+    const lastSeen = device.lastSeen || '';
+
+    return `
+      <div class="list-item">
+        <div>
+          <strong>${esc(name)}</strong>
+          <small>${esc(user)}</small>
+          <small>Status: ${esc(status)}</small>
+          <small>Last seen: ${esc(lastSeen)}</small>
+        </div>
       </div>
-    `).join('');
+    `;
+  }).join('');
+}
 
-  } catch (err) {
-    console.error('DEVICES:', err);
+/* =========================
+   26. REFRESH ALL
+   ========================= */
+
+async function refreshAll() {
+  await loadDoctors();
+
+  await Promise.allSettled([
+    loadDashboard(),
+    loadAccomplishments()
+  ]);
+
+  if (isAdmin()) {
+    await loadAdminData();
   }
 }
 
-/* =========================================================
-   LOGOUT
-   ========================================================= */
+/* =========================
+   27. PWA INSTALLATION
+   ========================= */
 
-function logoutLocal() {
-  state.token = '';
-  state.user = null;
+window.addEventListener('beforeinstallprompt', event => {
+  event.preventDefault();
+  installPromptEvent = event;
 
-  localStorage.removeItem('moa_token');
-  localStorage.removeItem('moa_user');
+  const installButton = byId('installBtn');
 
-  screen('loginView');
+  if (installButton) {
+    installButton.style.display = '';
+    installButton.onclick = installApp;
+  }
+});
+
+async function installApp() {
+  if (!installPromptEvent) {
+    notify('Use your browser menu and select Install App or Add to Home Screen.', 'info');
+    return;
+  }
+
+  installPromptEvent.prompt();
+
+  await installPromptEvent.userChoice;
+
+  installPromptEvent = null;
 }
 
-async function logout() {
+/* =========================
+   28. SERVICE WORKER
+   ========================= */
+
+async function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+
   try {
-    if (state.token) await call('logout');
-  } catch (err) {
-    console.error(err);
+    await navigator.serviceWorker.register('./sw.js');
+    console.log('Service worker registered.');
+  } catch (error) {
+    console.warn('Service worker registration failed:', error);
   }
-
-  logoutLocal();
 }
 
-/* =========================================================
-   EVENT BINDING - MATCHES YOUR ACTUAL HTML
-   ========================================================= */
+/* =========================
+   29. START APPLICATION
+   ========================= */
 
-function on(id, event, callback) {
-  const el = $(id);
-  if (el) el.addEventListener(event, callback);
-}
-
-function bindEvents() {
-  on('loginBtn', 'click', login);
-  on('setupAdminBtn', 'click', setupAdmin);
-  on('activateBtn', 'click', activateDevice);
-  on('backLogin', 'click', () => screen('loginView'));
-
-  on('saveEntryBtn', 'click', saveAccomplishment);
-  on('addDoctorBtn', 'click', saveDoctor);
-  on('createUserBtn', 'click', createUser);
-  on('createCodeBtn', 'click', createActivation);
-
-  on('logoutBtn', 'click', logout);
-
-  on('doctorSelect', 'change', updateSpecialization);
-  on('refreshBtn', 'click', loadAccomplishments);
-  on('loadReportBtn', 'click', loadReports);
-  on('loadDevicesBtn', 'click', loadDevices);
-
-  document.querySelectorAll('[data-tab]').forEach(el => {
-    el.addEventListener('click', () => showTab(el.dataset.tab));
-  });
-
-  // Enter key also submits the login.
-  on('loginUser', 'keydown', e => {
-    if (e.key === 'Enter') login();
-  });
-
-  on('loginPass', 'keydown', e => {
-    if (e.key === 'Enter') login();
-  });
-}
-
-/* =========================================================
-   START APPLICATION
-   ========================================================= */
-
-document.addEventListener('DOMContentLoaded', () => {
-  bindEvents();
-  init();
+document.addEventListener('DOMContentLoaded', async () => {
+  await registerServiceWorker();
+  await init();
 });
