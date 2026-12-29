@@ -617,9 +617,12 @@ async function login() {
       throw new Error('Login response did not contain a session token.');
     }
 
+    // Apps Script login_() returns the account details inside result.user.
+    // Keep compatibility with older responses that returned top-level fields.
+    const loginUser = result.user || {};
     currentUser = {
-      username: result.username || username,
-      role: result.role || 'USER'
+      username: loginUser.username || result.username || username,
+      role: String(loginUser.role || result.role || 'USER').trim().toUpperCase()
     };
 
     localStorage.setItem(STORAGE.token, sessionToken);
