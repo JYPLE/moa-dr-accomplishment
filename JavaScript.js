@@ -1,7 +1,6 @@
-
 /* =========================================================
    MOA DR ACCOMPLISHMENT MONITORING SYSTEM
-   Frontend JavaScript
+   COMPLETE FRONTEND JAVASCRIPT
    Backend: Google Apps Script
    Hosting: GitHub Pages
    Timezone: Asia/Manila
@@ -30,6 +29,7 @@ const STORAGE = {
    ========================= */
 
 let sessionToken = localStorage.getItem(STORAGE.token) || '';
+
 let currentUser = {
   username: localStorage.getItem(STORAGE.username) || '',
   role: localStorage.getItem(STORAGE.role) || ''
@@ -111,6 +111,7 @@ function getValue(id) {
 
 function showElement(id, display = '') {
   const el = byId(id);
+
   if (el) {
     el.hidden = false;
     el.style.display = display;
@@ -119,6 +120,7 @@ function showElement(id, display = '') {
 
 function hideElement(id) {
   const el = byId(id);
+
   if (el) {
     el.hidden = true;
     el.style.display = 'none';
@@ -133,8 +135,10 @@ function setButtonLoading(id, loading, loadingText = 'Please wait...') {
     if (!button.dataset.originalText) {
       button.dataset.originalText = button.textContent;
     }
+
     button.disabled = true;
     button.textContent = loadingText;
+
   } else {
     button.disabled = false;
 
@@ -230,8 +234,10 @@ async function processRequestQueue() {
   try {
     const result = await sendApiRequest(request.data);
     request.resolve(result);
+
   } catch (error) {
     request.reject(error);
+
   } finally {
     requestRunning = false;
 
@@ -276,6 +282,7 @@ function sendApiRequest(data) {
 
     const finish = (callback, value) => {
       if (finished) return;
+
       finished = true;
       cleanup();
       callback(value);
@@ -298,7 +305,10 @@ function sendApiRequest(data) {
       );
     }, REQUEST_TIMEOUT);
 
-    activeRequest = { requestId, reject: error => finish(reject, error) };
+    activeRequest = {
+      requestId,
+      reject: error => finish(reject, error)
+    };
 
     window.addEventListener('message', onMessage);
 
@@ -308,6 +318,7 @@ function sendApiRequest(data) {
       form.method = 'POST';
       form.target = 'apiFrame';
       form.submit();
+
     } catch (error) {
       finish(reject, error);
     }
@@ -407,7 +418,16 @@ function showTab(tabName) {
    ========================= */
 
 function isAdmin() {
-  return String(currentUser.role || '').toUpperCase() === 'ADMIN';
+  const role = String(currentUser.role || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[\s-]+/g, '_');
+
+  return [
+    'ADMIN',
+    'SUPER_ADMIN',
+    'SUPERADMIN'
+  ].includes(role);
 }
 
 function applyRolePermissions() {
@@ -462,6 +482,7 @@ async function init() {
           enterApp();
           return;
         }
+
       } catch (error) {
         console.warn('Session restore failed:', error);
       }
@@ -473,7 +494,11 @@ async function init() {
   } catch (error) {
     console.error(error);
     showScreen('login');
-    notify('Unable to connect to the server. Check your internet connection.', 'error');
+
+    notify(
+      'Unable to connect to the server. Check your internet connection.',
+      'error'
+    );
   }
 }
 
@@ -561,6 +586,7 @@ async function setupFirstAdmin() {
 
   } catch (error) {
     notify(error.message, 'error');
+
   } finally {
     setButtonLoading('setupAdminBtn', false);
   }
@@ -619,6 +645,7 @@ async function login() {
 
   } catch (error) {
     notify(error.message, 'error');
+
   } finally {
     setButtonLoading('loginBtn', false);
   }
@@ -652,6 +679,7 @@ async function activateDevice() {
 
   } catch (error) {
     notify(error.message, 'error');
+
   } finally {
     setButtonLoading('activateBtn', false);
   }
@@ -684,7 +712,6 @@ async function enterApp() {
 
     showTab('entry');
 
-    // Do not make the entry screen wait for these requests.
     loadDashboard().catch(error => {
       console.warn('Dashboard refresh:', error);
     });
@@ -726,12 +753,14 @@ async function logout() {
     if (sessionToken) {
       await call('logout');
     }
+
   } catch (error) {
     console.warn('Logout request:', error);
   }
 
   clearSession();
   showScreen('login');
+
   notify('You have been logged out.', 'success');
 }
 
@@ -779,18 +808,34 @@ async function loadDoctors() {
       '<option value="">Select doctor</option>';
 
     doctors.forEach(doctor => {
-      if (doctor.status && String(doctor.status).toUpperCase() !== 'ACTIVE') {
+      if (
+        doctor.status &&
+        String(doctor.status).toUpperCase() !== 'ACTIVE'
+      ) {
         return;
       }
 
-      const id = doctor.doctorId || doctor.id || doctor.doctor_id || '';
-      const name = doctor.name || doctor.doctorName || doctor.doctor || '';
+      const id =
+        doctor.doctorId ||
+        doctor.id ||
+        doctor.doctor_id ||
+        '';
+
+      const name =
+        doctor.name ||
+        doctor.doctorName ||
+        doctor.doctor ||
+        '';
+
       const specialization =
-        doctor.specialization || doctor.specialty || '';
+        doctor.specialization ||
+        doctor.specialty ||
+        '';
 
       if (!name) return;
 
       const option = document.createElement('option');
+
       option.value = id || name;
       option.textContent = name;
       option.dataset.name = name;
@@ -803,6 +848,7 @@ async function loadDoctors() {
   }
 
   renderDoctorList(doctors);
+
   doctorsLoaded = true;
   updateSelectedDoctor();
 
@@ -884,6 +930,7 @@ async function saveDoctor() {
 
   } catch (error) {
     notify(error.message, 'error');
+
   } finally {
     setButtonLoading('addDoctorBtn', false);
   }
@@ -907,6 +954,7 @@ async function deleteDoctor(doctorId) {
     }
 
     await loadDoctors();
+
     notify('Doctor deleted.', 'success');
 
   } catch (error) {
@@ -921,7 +969,7 @@ async function deleteDoctor(doctorId) {
 /*
   The save request is sent first.
   Success is displayed only after the backend confirms it.
-  Dashboard and records refresh afterward without blocking the user.
+  Dashboard and records refresh afterward.
 */
 
 async function saveAccomplishment() {
@@ -986,7 +1034,6 @@ async function saveAccomplishment() {
 
     notify('Accomplishment saved successfully.', 'success');
 
-    // Refresh in the background. Do not delay the save confirmation.
     loadDashboard().catch(error => {
       console.warn('Dashboard refresh failed:', error);
     });
@@ -1082,6 +1129,7 @@ async function loadReports() {
 
   } catch (error) {
     notify(error.message, 'error');
+
   } finally {
     setButtonLoading('loadReportBtn', false);
   }
@@ -1150,7 +1198,7 @@ async function loadAdminData() {
 }
 
 /* =========================
-   23. USERS
+   23. USER MANAGEMENT
    ========================= */
 
 async function loadUsers() {
@@ -1230,6 +1278,7 @@ async function createUser() {
 
   } catch (error) {
     notify(error.message, 'error');
+
   } finally {
     setButtonLoading('createUserBtn', false);
   }
@@ -1256,6 +1305,7 @@ async function changeUserStatus(userId, currentStatus) {
     }
 
     await loadUsers();
+
     notify('User status updated.', 'success');
 
   } catch (error) {
@@ -1343,6 +1393,7 @@ async function createActivationCode() {
 
   } catch (error) {
     notify(error.message, 'error');
+
   } finally {
     setButtonLoading('createCodeBtn', false);
   }
@@ -1352,13 +1403,14 @@ async function copyActivationCode(code) {
   try {
     await navigator.clipboard.writeText(code);
     notify('Activation code copied.', 'success');
+
   } catch (error) {
     prompt('Copy activation code:', code);
   }
 }
 
 /* =========================
-   25. DEVICES
+   25. DEVICE MANAGEMENT
    ========================= */
 
 async function loadDevices() {
@@ -1422,6 +1474,7 @@ async function refreshAll() {
 
 window.addEventListener('beforeinstallprompt', event => {
   event.preventDefault();
+
   installPromptEvent = event;
 
   const installButton = byId('installBtn');
@@ -1434,7 +1487,10 @@ window.addEventListener('beforeinstallprompt', event => {
 
 async function installApp() {
   if (!installPromptEvent) {
-    notify('Use your browser menu and select Install App or Add to Home Screen.', 'info');
+    notify(
+      'Use your browser menu and select Install App or Add to Home Screen.',
+      'info'
+    );
     return;
   }
 
@@ -1455,6 +1511,7 @@ async function registerServiceWorker() {
   try {
     await navigator.serviceWorker.register('./sw.js');
     console.log('Service worker registered.');
+
   } catch (error) {
     console.warn('Service worker registration failed:', error);
   }
