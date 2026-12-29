@@ -694,6 +694,55 @@
         </div>
 
 
+        <!-- ACCOMPLISHMENT REPORT WORD GENERATOR -->
+
+        <div class="panel">
+          <h3>Accomplishment Report – Word Generator</h3>
+          <p>Select a doctor and reporting month. The report will use that doctor's saved daily accomplishment entries.</p>
+
+          <div class="form-group">
+            <label for="wordReportDoctor">Doctor</label>
+            <select id="wordReportDoctor">
+              <option value="">Select doctor</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="wordReportMonth">Report Month</label>
+            <input type="month" id="wordReportMonth">
+          </div>
+
+          <div class="form-group">
+            <label for="wordReportAmount">Grand Total (Php)</label>
+            <input type="number" id="wordReportAmount" min="0" step="0.01" placeholder="Enter amount (optional)">
+          </div>
+
+          <button type="button" id="downloadWordReportBtn">DOWNLOAD ACCOMPLISHMENT REPORT (WORD)</button>
+          <p id="wordReportStatus" style="font-size:12px;color:#64748b;margin-top:8px">The report will be downloaded as a Word-compatible .doc file.</p>
+        </div>
+
+        <!-- REPORT SIGNATORY SETTINGS -->
+        <div class="panel">
+          <h3>Accomplishment Report Signatories</h3>
+          <div class="form-group">
+            <label for="reportCohName">Chief of Hospital – Name</label>
+            <input type="text" id="reportCohName" placeholder="Enter Chief of Hospital name">
+          </div>
+          <div class="form-group">
+            <label for="reportCohTitle">Chief of Hospital – Position</label>
+            <input type="text" id="reportCohTitle" placeholder="Chief of Hospital II">
+          </div>
+          <div class="form-group">
+            <label for="reportPhoName">Provincial Health Officer – Name</label>
+            <input type="text" id="reportPhoName" placeholder="Enter Provincial Health Officer name">
+          </div>
+          <div class="form-group">
+            <label for="reportPhoTitle">Provincial Health Officer – Position</label>
+            <input type="text" id="reportPhoTitle" placeholder="Provincial Health Officer II">
+          </div>
+          <button type="button" id="saveReportSettingsBtn">SAVE REPORT SIGNATORIES</button>
+        </div>
+
         <!-- USER MANAGEMENT -->
 
         <div class="panel">
