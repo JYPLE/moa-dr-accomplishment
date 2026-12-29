@@ -1,137 +1,848 @@
-<!doctype html>
+
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#123c32">
-  <meta name="description" content="MOA Doctor Accomplishment Monitoring">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
   <title>MOA DR ACCOMPLISHMENT</title>
+
+  <meta name="description" content="MOA Doctor Accomplishment Monitoring System">
+  <meta name="theme-color" content="#14532d">
+
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="icon" href="./icon-192.png" type="image/png">
+  <link rel="icon" type="image/png" href="./icon-192.png">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+
   <link rel="stylesheet" href="./Styles.css">
+
+  <style>
+    [hidden] {
+      display: none !important;
+    }
+
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #f3f7f4;
+      color: #17251c;
+    }
+
+    .screen {
+      width: 100%;
+      box-sizing: border-box;
+    }
+
+    .auth-screen {
+      max-width: 440px;
+      margin: 45px auto;
+      padding: 25px;
+      background: white;
+      border-radius: 14px;
+      box-shadow: 0 5px 25px rgba(0,0,0,.08);
+    }
+
+    .auth-screen h1,
+    .auth-screen h2 {
+      color: #14532d;
+      text-align: center;
+    }
+
+    .auth-screen input,
+    .auth-screen select,
+    .app-content input,
+    .app-content select {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 12px;
+      margin: 7px 0 15px;
+      border: 1px solid #cbd5ce;
+      border-radius: 7px;
+      font-size: 16px;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    .auth-screen button,
+    .app-content button {
+      padding: 11px 16px;
+      border: 0;
+      border-radius: 7px;
+      background: #166534;
+      color: white;
+      font-weight: bold;
+    }
+
+    .auth-screen button {
+      width: 100%;
+      margin-top: 8px;
+    }
+
+    button:disabled {
+      opacity: .6;
+      cursor: not-allowed;
+    }
+
+    .secondary {
+      background: #64748b !important;
+    }
+
+    .danger {
+      background: #b91c1c !important;
+    }
+
+    .app-header {
+      background: #14532d;
+      color: white;
+      padding: 18px;
+    }
+
+    .app-header h1 {
+      margin: 0;
+      font-size: 21px;
+    }
+
+    .app-header p {
+      margin: 6px 0 0;
+    }
+
+    .app-nav {
+      display: flex;
+      gap: 7px;
+      flex-wrap: wrap;
+      padding: 12px;
+      background: white;
+      border-bottom: 1px solid #ddd;
+    }
+
+    .app-nav button {
+      background: #e5eee7;
+      color: #14532d;
+      padding: 10px 14px;
+      border-radius: 7px;
+    }
+
+    .app-nav button.active {
+      background: #166534;
+      color: white;
+    }
+
+    .app-content {
+      max-width: 1100px;
+      margin: auto;
+      padding: 18px;
+    }
+
+    .panel {
+      background: white;
+      padding: 20px;
+      margin-bottom: 18px;
+      border-radius: 12px;
+      box-shadow: 0 2px 10px rgba(0,0,0,.05);
+    }
+
+    .panel h2 {
+      margin-top: 0;
+      color: #14532d;
+    }
+
+    .dashboard-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .stat-card {
+      padding: 17px;
+      background: #e8f5eb;
+      border-radius: 10px;
+    }
+
+    .stat-card small {
+      display: block;
+      color: #52645a;
+    }
+
+    .stat-card strong {
+      display: block;
+      margin-top: 7px;
+      font-size: 25px;
+      color: #14532d;
+    }
+
+    .form-group {
+      margin-bottom: 10px;
+    }
+
+    .form-group label {
+      display: block;
+      font-weight: bold;
+      margin-bottom: 4px;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 480px;
+    }
+
+    th, td {
+      padding: 11px;
+      text-align: left;
+      border-bottom: 1px solid #e5e7eb;
+    }
+
+    th {
+      background: #e8f5eb;
+      color: #14532d;
+    }
+
+    .list-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 0;
+      border-bottom: 1px solid #e5e7eb;
+    }
+
+    .list-item small {
+      display: block;
+      color: #64748b;
+      margin-top: 4px;
+    }
+
+    #syncStatus {
+      display: block;
+      margin-top: 12px;
+      color: #166534;
+      font-weight: bold;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #26352b;
+      color: white;
+      padding: 13px 20px;
+      border-radius: 8px;
+      z-index: 9999;
+      display: none;
+      max-width: 90%;
+      text-align: center;
+    }
+
+    .toast.show {
+      display: block;
+    }
+
+    .toast.error {
+      background: #b91c1c;
+    }
+
+    .toast.success {
+      background: #166534;
+    }
+
+    .app-footer {
+      text-align: center;
+      padding: 25px;
+      color: #64748b;
+      font-size: 12px;
+    }
+
+    @media (max-width: 600px) {
+      .auth-screen {
+        margin: 15px;
+      }
+
+      .app-content {
+        padding: 12px;
+      }
+
+      .app-nav button {
+        flex: 1;
+      }
+    }
+  </style>
 </head>
+
 <body>
-  <header class="topbar">
-    <div class="brand"><div class="brand-mark">MOA</div><div><strong>DR ACCOMPLISHMENT</strong><small>Monitoring System</small></div></div>
-    <button id="installBtn" class="btn btn-light hidden" type="button">Install app</button>
-  </header>
 
-  <main class="container">
-    <section id="loginView" class="auth-layout">
-      <div class="hero">
-        <span class="eyebrow">MOA · DOCTOR MONITORING</span>
-        <h1>Doctor Accomplishment</h1>
-        <p>Record patient accomplishments and monitor daily and monthly totals.</p>
-        <div class="hero-note">MISAMIS ORIENTAL PROVINCIAL HOSPITAL</div>
-      </div>
-      <div class="panel auth-panel">
-        <h2>Sign in</h2>
-        <p class="muted">Enter your account credentials to continue.</p>
-        <label>Username<input id="loginUser" autocomplete="username" placeholder="Enter username"></label>
-        <label>Password<input id="loginPass" type="password" autocomplete="current-password" placeholder="Enter password"></label>
-        <button id="loginBtn" class="btn btn-primary full" type="button">Sign in</button>
-        <div id="firstAdmin" class="setup-box hidden">
-          <div class="setup-title">First-time setup</div>
-          <p class="muted small">No administrator account exists. Create the first admin account.</p>
-          <label>Admin username<input id="newAdminUser" autocomplete="username" placeholder="At least 4 characters"></label>
-          <label>Admin password<input id="newAdminPass" type="password" autocomplete="new-password" placeholder="At least 12 characters"></label>
-          <button id="setupAdminBtn" class="btn btn-secondary full" type="button">Create administrator</button>
+  <!-- =========================
+       LOGIN SCREEN
+       ========================= -->
+
+  <section id="loginView" class="screen auth-screen">
+
+    <h1>MOA DR</h1>
+    <h2>ACCOMPLISHMENT MONITORING</h2>
+
+    <p style="text-align:center">
+      Doctor Accomplishment Monitoring System
+    </p>
+
+    <div class="form-group">
+      <label for="loginUser">Username</label>
+      <input
+        type="text"
+        id="loginUser"
+        placeholder="Enter username"
+        autocomplete="username"
+      >
+    </div>
+
+    <div class="form-group">
+      <label for="loginPass">Password</label>
+      <input
+        type="password"
+        id="loginPass"
+        placeholder="Enter password"
+        autocomplete="current-password"
+      >
+    </div>
+
+    <button type="button" id="loginBtn">
+      LOGIN
+    </button>
+
+    <p style="text-align:center;font-size:12px;color:#64748b">
+      Authorized users only
+    </p>
+
+  </section>
+
+
+  <!-- =========================
+       FIRST ADMIN SETUP
+       ========================= -->
+
+  <section id="firstAdmin" class="screen auth-screen" hidden>
+
+    <h1>MOA DR</h1>
+    <h2>FIRST-TIME ADMIN SETUP</h2>
+
+    <p>
+      Create your first administrator account.
+    </p>
+
+    <div class="form-group">
+      <label for="newAdminUser">Admin Username</label>
+      <input
+        type="text"
+        id="newAdminUser"
+        placeholder="Create username"
+        autocomplete="username"
+      >
+    </div>
+
+    <div class="form-group">
+      <label for="newAdminPass">Admin Password</label>
+      <input
+        type="password"
+        id="newAdminPass"
+        placeholder="Minimum 12 characters"
+        autocomplete="new-password"
+      >
+    </div>
+
+    <button type="button" id="setupAdminBtn">
+      CREATE ADMIN ACCOUNT
+    </button>
+
+  </section>
+
+
+  <!-- =========================
+       DEVICE ACTIVATION SCREEN
+       ========================= -->
+
+  <section id="activationView" class="screen auth-screen" hidden>
+
+    <h1>MOA DR</h1>
+    <h2>DEVICE ACTIVATION</h2>
+
+    <p>
+      This device needs activation before you can access the application.
+    </p>
+
+    <div class="form-group">
+      <label for="activationCode">Activation Code</label>
+
+      <input
+        type="text"
+        id="activationCode"
+        placeholder="Enter your activation code"
+        autocomplete="off"
+        autocapitalize="characters"
+      >
+    </div>
+
+    <button type="button" id="activateBtn">
+      ACTIVATE DEVICE
+    </button>
+
+    <button type="button" id="backLogin" class="secondary">
+      BACK TO LOGIN
+    </button>
+
+  </section>
+
+
+  <!-- =========================
+       MAIN APPLICATION
+       ========================= -->
+
+  <section id="appView" class="screen" hidden>
+
+    <header class="app-header">
+
+      <h1>MOA · DOCTOR MONITORING</h1>
+
+      <p id="hello">Hello, User</p>
+
+      <button
+        type="button"
+        id="logoutBtn"
+        class="secondary"
+        style="margin-top:12px"
+      >
+        LOGOUT
+      </button>
+
+    </header>
+
+
+    <!-- NAVIGATION -->
+
+    <nav class="app-nav">
+
+      <button type="button" data-tab="entry" class="active">
+        Entry
+      </button>
+
+      <button type="button" data-tab="records">
+        Records
+      </button>
+
+      <button type="button" data-tab="reports">
+        Reports
+      </button>
+
+      <button type="button" data-tab="settings">
+        Settings
+      </button>
+
+    </nav>
+
+
+    <main class="app-content">
+
+      <!-- DASHBOARD CARDS -->
+
+      <div class="dashboard-grid">
+
+        <div class="stat-card">
+          <small>Today's Patients</small>
+          <strong id="todayPatients">0</strong>
         </div>
-      </div>
-    </section>
 
-    <section id="activationView" class="panel narrow hidden">
-      <div class="section-kicker">DEVICE ACTIVATION</div>
-      <h2>Activate this device</h2>
-      <p class="muted">Enter the activation code provided by your administrator.</p>
-      <label>Activation code<input id="activationCode" autocomplete="off" placeholder="Enter activation code"></label>
-      <div class="actions"><button id="backLogin" class="btn btn-light" type="button">Back</button><button id="activateBtn" class="btn btn-primary" type="button">Activate device</button></div>
-    </section>
-
-    <section id="appView" class="hidden">
-      <div class="welcome-row">
-        <div><div class="section-kicker">DOCTOR ACCOMPLISHMENT MONITORING</div><h1>Dashboard</h1><p id="hello" class="muted"></p></div>
-        <button id="logoutBtn" class="btn btn-light" type="button">Sign out</button>
-      </div>
-      <div class="stats-grid">
-        <article class="stat-card"><span>Patients today</span><strong id="todayPatients">0</strong><small>Current date</small></article>
-        <article class="stat-card"><span>Patients this month</span><strong id="monthPatients">0</strong><small>Month to date</small></article>
-        <article class="stat-card"><span>Active doctors</span><strong id="doctorCount">0</strong><small>Registered doctors</small></article>
-        <article class="stat-card"><span>Total entries</span><strong id="totalRecords">0</strong><small>All recorded entries</small></article>
-      </div>
-
-      <nav class="tabs" aria-label="Main navigation">
-        <button class="tab active" data-tab="entry" type="button">New entry</button>
-        <button class="tab" data-tab="records" type="button">Recent records</button>
-        <button class="tab" data-tab="reports" type="button">Reports</button>
-        <button class="tab admin-only hidden" data-tab="settings" type="button">Administration</button>
-      </nav>
-
-      <section id="tab-entry" class="tabpane panel">
-        <div class="panel-heading"><div><div class="section-kicker">DATA ENTRY</div><h2>Submit accomplishment</h2></div><span class="live-dot">Ready</span></div>
-        <div class="form-grid">
-          <label>Date<input id="entryDate" type="date"></label>
-          <label>Doctor<select id="doctorSelect"><option value="">Loading doctors…</option></select></label>
-          <label>Specialization<input id="specialization" readonly placeholder="Auto-filled from doctor"></label>
-          <label>Number of patients<input id="patientCount" type="number" min="0" max="100000" step="1" value="0"></label>
+        <div class="stat-card">
+          <small>This Month</small>
+          <strong id="monthPatients">0</strong>
         </div>
-        <div class="actions"><button id="saveEntryBtn" class="btn btn-primary" type="button">Save accomplishment</button><span id="syncStatus" class="muted small">Not synced yet</span></div>
-      </section>
 
-      <section id="tab-records" class="tabpane panel hidden">
-        <div class="panel-heading"><div><div class="section-kicker">LATEST SUBMISSIONS</div><h2>Recent records</h2></div><button id="refreshBtn" class="btn btn-light" type="button">Refresh</button></div>
-        <div class="table-wrap"><table><thead><tr><th>Date</th><th>Doctor</th><th>Specialization</th><th>Patients</th></tr></thead><tbody id="recentRows"><tr><td colspan="4">Loading…</td></tr></tbody></table></div>
-      </section>
-
-      <section id="tab-reports" class="tabpane panel hidden">
-        <div class="panel-heading"><div><div class="section-kicker">PERFORMANCE SUMMARY</div><h2>Monthly report</h2></div></div>
-        <div class="report-tools"><label>Report month<input id="reportMonth" type="month"></label><button id="loadReportBtn" class="btn btn-primary" type="button">Generate report</button></div>
-        <div class="report-total"><span>Total patients for selected month</span><strong id="reportTotal">0</strong></div>
-        <h3>By doctor</h3><div class="table-wrap"><table><thead><tr><th>Doctor</th><th>Specialization</th><th>Patients</th><th>Entries</th></tr></thead><tbody id="doctorReportRows"></tbody></table></div>
-        <h3>By day</h3><div class="table-wrap"><table><thead><tr><th>Date</th><th>Patients</th></tr></thead><tbody id="dayReportRows"></tbody></table></div>
-      </section>
-
-      <section id="tab-settings" class="tabpane panel hidden">
-        <div class="section-kicker">ADMINISTRATION</div><h2>System settings</h2>
-        <div class="admin-grid">
-          <div class="admin-card">
-            <h3>Manage doctors</h3>
-            <label>Doctor name<input id="doctorName" placeholder="Full name"></label>
-            <label>Specialization<input id="doctorSpec" placeholder="Specialization"></label>
-            <button id="addDoctorBtn" class="btn btn-primary full" type="button">Add doctor</button>
-            <div id="doctorList" class="item-list"></div>
-          </div>
-          <div class="admin-card">
-            <h3>Create user</h3>
-            <label>Username<input id="createUsername" placeholder="At least 4 characters"></label>
-            <label>Password<input id="createPassword" type="password" placeholder="At least 12 characters"></label>
-            <label>Role<select id="createRole"><option value="USER">User</option><option value="ADMIN">Administrator</option></select></label>
-            <button id="createUserBtn" class="btn btn-primary full" type="button">Create user</button>
-            <div id="userList" class="item-list"></div>
-          </div>
-          <div class="admin-card">
-            <h3>Activation codes</h3>
-            <label>Custom code (optional)<input id="newCode" placeholder="Leave blank to generate"></label>
-            <label>Maximum uses<input id="maxUses" type="number" min="1" value="1"></label>
-            <label>Expiry date (optional)<input id="codeExpiry" type="date"></label>
-            <button id="createCodeBtn" class="btn btn-primary full" type="button">Create activation code</button>
-            <div id="codeList" class="item-list"></div>
-          </div>
-          <div class="admin-card">
-            <div class="panel-heading"><h3>Registered devices</h3><button id="loadDevicesBtn" class="btn btn-light" type="button">Refresh</button></div>
-            <div id="deviceList" class="item-list"></div>
-          </div>
+        <div class="stat-card">
+          <small>Total Records</small>
+          <strong id="totalRecords">0</strong>
         </div>
-      </section>
-    </section>
-  </main>
 
-  <div id="toast" role="status" aria-live="polite"></div>
-  <iframe id="apiFrame" name="apiFrame" title="API response" class="api-frame"></iframe>
-  <form id="apiForm" method="POST" target="apiFrame" class="api-frame">
-    <input type="hidden" id="apiPayload" name="payload">
+        <div class="stat-card">
+          <small>Registered Doctors</small>
+          <strong id="doctorCount">0</strong>
+        </div>
+
+      </div>
+
+
+      <!-- =========================
+           ENTRY TAB
+           ========================= -->
+
+      <section id="tab-entry" class="panel">
+
+        <h2>Doctor Accomplishment Entry</h2>
+
+        <div class="form-group">
+          <label for="entryDate">Accomplishment Date</label>
+
+          <input
+            type="date"
+            id="entryDate"
+          >
+        </div>
+
+        <div class="form-group">
+          <label for="doctorSelect">Doctor</label>
+
+          <select id="doctorSelect">
+            <option value="">Loading doctors...</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="specialization">Specialization</label>
+
+          <input
+            type="text"
+            id="specialization"
+            placeholder="Doctor specialization"
+            readonly
+          >
+        </div>
+
+        <div class="form-group">
+          <label for="patientCount">Number of Patients</label>
+
+          <input
+            type="number"
+            id="patientCount"
+            min="0"
+            step="1"
+            placeholder="Enter patient count"
+            inputmode="numeric"
+          >
+        </div>
+
+        <button type="button" id="saveEntryBtn">
+          SAVE ACCOMPLISHMENT
+        </button>
+
+        <span id="syncStatus"></span>
+
+      </section>
+
+
+      <!-- =========================
+           RECORDS TAB
+           ========================= -->
+
+      <section id="tab-records" class="panel" hidden>
+
+        <h2>Accomplishment Records</h2>
+
+        <div class="table-wrap">
+
+          <table>
+
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Doctor</th>
+                <th>Specialization</th>
+                <th>Patients</th>
+              </tr>
+            </thead>
+
+            <tbody id="recentRows">
+              <tr>
+                <td colspan="4">No records loaded.</td>
+              </tr>
+            </tbody>
+
+          </table>
+
+        </div>
+
+      </section>
+
+
+      <!-- =========================
+           REPORTS TAB
+           ========================= -->
+
+      <section id="tab-reports" class="panel" hidden>
+
+        <h2>Monthly Accomplishment Report</h2>
+
+        <div class="form-group">
+
+          <label for="reportMonth">Select Month</label>
+
+          <input
+            type="month"
+            id="reportMonth"
+          >
+
+        </div>
+
+        <button type="button" id="loadReportBtn">
+          LOAD REPORT
+        </button>
+
+        <div class="stat-card" style="margin-top:18px">
+          <small>Total Patients for Selected Month</small>
+          <strong id="reportTotal">0</strong>
+        </div>
+
+        <h3>Doctor Summary</h3>
+
+        <div class="table-wrap">
+
+          <table>
+            <thead>
+              <tr>
+                <th>Doctor</th>
+                <th>Specialization</th>
+                <th>Total Patients</th>
+              </tr>
+            </thead>
+
+            <tbody id="doctorReportRows">
+              <tr>
+                <td colspan="3">No report loaded.</td>
+              </tr>
+            </tbody>
+          </table>
+
+        </div>
+
+        <h3>Daily Summary</h3>
+
+        <div class="table-wrap">
+
+          <table>
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Total Patients</th>
+              </tr>
+            </thead>
+
+            <tbody id="dayReportRows">
+              <tr>
+                <td colspan="2">No report loaded.</td>
+              </tr>
+            </tbody>
+          </table>
+
+        </div>
+
+      </section>
+
+
+      <!-- =========================
+           SETTINGS TAB
+           ========================= -->
+
+      <section id="tab-settings" class="panel" hidden>
+
+        <h2>Administration Settings</h2>
+
+
+        <!-- DOCTOR MANAGEMENT -->
+
+        <div class="panel">
+
+          <h3>Doctor Management</h3>
+
+          <div class="form-group">
+            <label for="doctorName">Doctor Name</label>
+
+            <input
+              type="text"
+              id="doctorName"
+              placeholder="Enter doctor name"
+            >
+          </div>
+
+          <div class="form-group">
+            <label for="doctorSpec">Specialization</label>
+
+            <input
+              type="text"
+              id="doctorSpec"
+              placeholder="Enter specialization"
+            >
+          </div>
+
+          <button type="button" id="addDoctorBtn">
+            ADD DOCTOR
+          </button>
+
+          <div id="doctorList" style="margin-top:15px">
+            No doctors loaded.
+          </div>
+
+        </div>
+
+
+        <!-- USER MANAGEMENT -->
+
+        <div class="panel">
+
+          <h3>User Management</h3>
+
+          <div class="form-group">
+            <label for="createUsername">Username</label>
+
+            <input
+              type="text"
+              id="createUsername"
+              placeholder="Enter username"
+            >
+          </div>
+
+          <div class="form-group">
+            <label for="createPassword">Password</label>
+
+            <input
+              type="password"
+              id="createPassword"
+              placeholder="Minimum 12 characters"
+              autocomplete="new-password"
+            >
+          </div>
+
+          <div class="form-group">
+            <label for="createRole">Role</label>
+
+            <select id="createRole">
+              <option value="USER">USER</option>
+              <option value="ADMIN">ADMIN</option>
+            </select>
+          </div>
+
+          <button type="button" id="createUserBtn">
+            CREATE USER
+          </button>
+
+          <div id="userList" style="margin-top:15px">
+            No users loaded.
+          </div>
+
+        </div>
+
+
+        <!-- ACTIVATION CODE MANAGEMENT -->
+
+        <div class="panel">
+
+          <h3>Activation Code Management</h3>
+
+          <div class="form-group">
+            <label for="newCode">Custom Activation Code (Optional)</label>
+
+            <input
+              type="text"
+              id="newCode"
+              placeholder="Leave blank to generate automatically"
+            >
+          </div>
+
+          <div class="form-group">
+            <label for="maxUses">Maximum Uses</label>
+
+            <input
+              type="number"
+              id="maxUses"
+              min="1"
+              value="1"
+            >
+          </div>
+
+          <div class="form-group">
+            <label for="codeExpiry">Expiration Date (Optional)</label>
+
+            <input
+              type="date"
+              id="codeExpiry"
+            >
+          </div>
+
+          <button type="button" id="createCodeBtn">
+            CREATE ACTIVATION CODE
+          </button>
+
+          <div id="codeList" style="margin-top:15px">
+            No activation codes loaded.
+          </div>
+
+        </div>
+
+
+        <!-- DEVICE MANAGEMENT -->
+
+        <div class="panel">
+
+          <h3>Registered Devices</h3>
+
+          <button type="button" id="loadDevicesBtn">
+            REFRESH DEVICES
+          </button>
+
+          <div id="deviceList" style="margin-top:15px">
+            No devices loaded.
+          </div>
+
+        </div>
+
+      </section>
+
+    </main>
+
+
+    <footer class="app-footer">
+      MOA DR ACCOMPLISHMENT MONITORING SYSTEM
+      <br>
+      Authorized Hospital Use Only
+    </footer>
+
+  </section>
+
+
+  <!-- NOTIFICATION -->
+
+  <div id="toast" class="toast"></div>
+
+
+  <!-- GOOGLE APPS SCRIPT API CONNECTION -->
+
+  <iframe
+    id="apiFrame"
+    name="apiFrame"
+    title="API connection"
+    style="display:none"
+  ></iframe>
+
+  <form
+    id="apiForm"
+    method="POST"
+    target="apiFrame"
+    style="display:none"
+  >
+
+    <input
+      type="hidden"
+      id="apiPayload"
+      name="payload"
+    >
+
   </form>
-  <footer>MOA DR ACCOMPLISHMENT · Hospital monitoring tool</footer>
+
+
+  <!-- APPLICATION JAVASCRIPT -->
+
   <script src="./JavaScript.js"></script>
+
 </body>
 </html>
