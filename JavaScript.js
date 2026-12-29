@@ -1,12 +1,10 @@
 
 /* =========================================================
    MOA DR ACCOMPLISHMENT
-   COMPLETE FRONTEND JAVASCRIPT
+   FRONTEND - MATCHED TO index.html
    ========================================================= */
 
 const API_URL = 'https://script.google.com/macros/s/AKfycbwqaq1uOLqwUKjYbS4d58VWn__QzkRpUP2INBUyxzxmdSOpknv63jNOf2bVHXk3VT0G/exec';
-
-const APP_ID = 'MOA-DR-ACCOMPLISHMENT';
 
 const $ = id => document.getElementById(id);
 
@@ -15,79 +13,78 @@ const state = {
   user: JSON.parse(localStorage.getItem('moa_user') || 'null'),
   deviceId: localStorage.getItem('moa_device_id') || '',
   doctors: [],
+  records: [],
   users: [],
   codes: [],
   devices: [],
-  records: [],
-  report: null,
-  editingDoctor: null
+  report: null
 };
 
-let activeRequest = null;
+if (!state.deviceId) {
+  state.deviceId = crypto.randomUUID
+    ? crypto.randomUUID()
+    : 'MOA-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+
+  localStorage.setItem('moa_device_id', state.deviceId);
+}
 
 /* =========================================================
-   GENERAL HELPERS
+   HELPERS
    ========================================================= */
 
-function setText(id, value) {
-  const el = $(id);
-  if (el) el.textContent = value == null ? '' : String(value);
+function text(id, value) {
+  if ($(id)) $(id).textContent = value ?? '';
 }
 
-function setHTML(id, value) {
-  const el = $(id);
-  if (el) el.innerHTML = value == null ? '' : String(value);
-}
-
-function setValue(id, value) {
-  const el = $(id);
-  if (el) el.value = value == null ? '' : value;
+function value(id, val) {
+  if ($(id)) $(id).value = val ?? '';
 }
 
 function show(id) {
-  const el = $(id);
-  if (el) el.hidden = false;
+  if ($(id)) $(id).classList.remove('hidden');
 }
 
 function hide(id) {
-  const el = $(id);
-  if (el) el.hidden = true;
+  if ($(id)) $(id).classList.add('hidden');
 }
 
-function message(text, type = 'info') {
-  const el = $('message') || $('toast') || $('statusMessage');
+function notify(msg, type = 'info') {
+  const el = $('toast');
 
-  if (el) {
-    el.textContent = text;
-    el.dataset.type = type;
-    el.hidden = false;
-  } else {
-    alert(text);
+  if (!el) {
+    alert(msg);
+    return;
   }
+
+  el.textContent = msg;
+  el.dataset.type = type;
+  el.classList.add('show');
+
+  setTimeout(() => el.classList.remove('show'), 4500);
 }
 
-function escapeHTML(value) {
-  return String(value ?? '').replace(/[&<>"']/g, char => ({
+function esc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, c => ({
     '&': '&amp;',
     '<': '&lt;',
     '>': '&gt;',
     '"': '&quot;',
     "'": '&#039;'
-  })[char]);
+  })[c]);
 }
 
 function today() {
-  const parts = new Intl.DateTimeFormat('en-CA', {
+  const p = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Manila',
     year: 'numeric',
     month: '2-digit',
     day: '2-digit'
   }).formatToParts(new Date());
 
-  const data = {};
-  parts.forEach(p => data[p.type] = p.value);
+  const d = {};
+  p.forEach(x => d[x.type] = x.value);
 
-  return `${data.year}-${data.month}-${data.day}`;
+  return `${d.year}-${d.month}-${d.day}`;
 }
 
 function currentMonth() {
@@ -95,121 +92,101 @@ function currentMonth() {
 }
 
 function deviceName() {
-  return navigator.userAgent.includes('Android')
-    ? 'Android Device'
-    : navigator.userAgent.includes('iPhone')
-      ? 'iPhone'
-      : 'Computer';
-}
+  const ua = navigator.userAgent;
 
-function createDeviceId() {
-  if (window.crypto && crypto.randomUUID) {
-    return crypto.randomUUID();
-  }
+  if (/Android/i.test(ua)) return 'Android Device';
+  if (/iPhone|iPad/i.test(ua)) return 'iPhone/iPad';
 
-  return 'MOA-' + Date.now() + '-' +
-    Math.random().toString(36).slice(2, 12);
-}
-
-if (!state.deviceId) {
-  state.deviceId = createDeviceId();
-  localStorage.setItem('moa_device_id', state.deviceId);
+  return 'Computer';
 }
 
 /* =========================================================
-   APPS SCRIPT API COMMUNICATION
+   API COMMUNICATION
+   Requests are queued to prevent overlapping iframe posts.
    ========================================================= */
+
+const requestQueue = [];
+let activeRequest = null;
+
+function startNextRequest() {
+  if (activeRequest || !requestQueue.length) return;
+
+  const req = requestQueue.shift();
+  activeRequest = req;
+
+  const frame = $('apiFrame');
+  const form = $('apiForm');
+  const payload = $('apiPayload');
+
+  if (!frame || !form || !payload) {
+    activeRequest = null;
+    req.reject(new Error('API iframe or form is missing from index.html.'));
+    startNextRequest();
+    return;
+  }
+
+  const requestId = crypto.randomUUID
+    ? crypto.randomUUID()
+    : 'REQ-' + Date.now() + '-' + Math.random();
+
+  req.requestId = requestId;
+
+  const timeout = setTimeout(() => {
+    if (activeRequest !== req) return;
+
+    activeRequest = null;
+    req.reject(new Error(
+      'Server did not respond. Check Apps Script deployment and Executions.'
+    ));
+
+    startNextRequest();
+  }, 30000);
+
+  req.timeout = timeout;
+
+  payload.value = JSON.stringify({
+    ...req.data,
+    requestId,
+    token: state.token,
+    deviceId: state.deviceId,
+    deviceName: deviceName()
+  });
+
+  form.action = API_URL;
+  form.method = 'POST';
+  form.target = 'apiFrame';
+
+  try {
+    form.submit();
+  } catch (err) {
+    clearTimeout(timeout);
+    activeRequest = null;
+    req.reject(err);
+    startNextRequest();
+  }
+}
+
+window.addEventListener('message', event => {
+  const response = event.data;
+
+  if (!response || response.type !== 'MOA_API_RESULT') return;
+  if (!activeRequest) return;
+  if (response.requestId !== activeRequest.requestId) return;
+
+  const req = activeRequest;
+
+  clearTimeout(req.timeout);
+  activeRequest = null;
+
+  req.resolve(response.data);
+
+  startNextRequest();
+});
 
 function api(data) {
   return new Promise((resolve, reject) => {
-
-    if (!API_URL.startsWith('https://script.google.com/')) {
-      reject(new Error('Invalid Apps Script Web App URL.'));
-      return;
-    }
-
-    const frame = $('apiFrame');
-    const form = $('apiForm');
-    const payload = $('apiPayload');
-
-    if (!frame || !form || !payload) {
-      reject(new Error(
-        'Missing apiFrame, apiForm, or apiPayload in index.html.'
-      ));
-      return;
-    }
-
-    if (activeRequest) {
-      activeRequest.reject(
-        new Error('Request replaced by another request.')
-      );
-    }
-
-    const requestId = window.crypto?.randomUUID
-      ? crypto.randomUUID()
-      : 'REQ-' + Date.now() + '-' + Math.random();
-
-    let finished = false;
-
-    function cleanup() {
-      window.removeEventListener('message', handler);
-      clearTimeout(timeout);
-
-      if (activeRequest?.requestId === requestId) {
-        activeRequest = null;
-      }
-    }
-
-    function finish(callback, value) {
-      if (finished) return;
-
-      finished = true;
-      cleanup();
-      callback(value);
-    }
-
-    function handler(event) {
-      const response = event.data;
-
-      if (!response || response.type !== 'MOA_API_RESULT') return;
-      if (response.requestId !== requestId) return;
-
-      finish(resolve, response.data);
-    }
-
-    const timeout = setTimeout(() => {
-      finish(
-        reject,
-        new Error(
-          'Server did not respond. Check Apps Script deployment access and executions.'
-        )
-      );
-    }, 30000);
-
-    activeRequest = {
-      requestId,
-      reject: error => finish(reject, error)
-    };
-
-    window.addEventListener('message', handler);
-
-    payload.value = JSON.stringify({
-      ...data,
-      requestId,
-      token: state.token,
-      deviceId: state.deviceId,
-      deviceName: deviceName()
-    });
-
-    form.action = API_URL;
-    form.method = 'POST';
-    form.target = 'apiFrame';
-
-    try {
-      form.submit();
-    } catch (error) {
-      finish(reject, error);
-    }
+    requestQueue.push({ data, resolve, reject });
+    startNextRequest();
   });
 }
 
@@ -235,38 +212,37 @@ async function call(action, data = {}) {
    SCREEN MANAGEMENT
    ========================================================= */
 
-function showScreen(screenId) {
-  const screens = [
-    'loginScreen',
-    'setupScreen',
-    'activationScreen',
-    'appScreen'
-  ];
+function screen(name) {
+  hide('loginView');
+  hide('activationView');
+  hide('appView');
 
-  screens.forEach(id => {
-    const el = $(id);
-    if (el) el.hidden = id !== screenId;
-  });
+  show(name);
 }
 
-function showPage(pageId) {
-  document.querySelectorAll('[data-page]').forEach(el => {
-    el.hidden = el.dataset.page !== pageId;
+function showTab(name) {
+  document.querySelectorAll('.tabpane').forEach(el => {
+    el.classList.toggle('hidden', el.id !== 'tab-' + name);
   });
 
-  document.querySelectorAll('[data-nav]').forEach(el => {
-    el.classList.toggle('active', el.dataset.nav === pageId);
+  document.querySelectorAll('.tab').forEach(el => {
+    el.classList.toggle('active', el.dataset.tab === name);
   });
+
+  if (name === 'dashboard') loadDashboard();
+  if (name === 'entry') loadDoctors();
+  if (name === 'records') loadAccomplishments();
+  if (name === 'reports') loadReports();
+  if (name === 'settings') loadAdminData();
 }
 
 /* =========================================================
-   STARTUP
+   INITIALIZATION
    ========================================================= */
 
 async function init() {
-  setValue('date', today());
-  setValue('reportMonth', currentMonth());
-  setValue('monthFilter', currentMonth());
+  value('entryDate', today());
+  value('reportMonth', currentMonth());
 
   try {
     if (state.token) {
@@ -278,10 +254,7 @@ async function init() {
       }
     }
 
-    state.token = '';
-    state.user = null;
-    localStorage.removeItem('moa_token');
-    localStorage.removeItem('moa_user');
+    logoutLocal();
 
     const result = await api({
       action: 'bootstrapStatus',
@@ -289,36 +262,36 @@ async function init() {
       deviceName: deviceName()
     });
 
+    screen('loginView');
+
     if (result.success && result.needsAdmin) {
-      showScreen('setupScreen');
+      show('firstAdmin');
     } else {
-      showScreen('loginScreen');
+      hide('firstAdmin');
     }
 
-  } catch (error) {
-    console.error(error);
-    showScreen('loginScreen');
-    message(error.message, 'error');
+  } catch (err) {
+    console.error('INITIALIZATION ERROR:', err);
+    screen('loginView');
+    notify(err.message, 'error');
   }
 }
 
 /* =========================================================
-   ADMINISTRATOR SETUP
+   FIRST ADMIN SETUP
    ========================================================= */
 
-async function setupAdmin(event) {
-  if (event) event.preventDefault();
-
-  const username = $('setupUsername')?.value.trim() || '';
-  const password = $('setupPassword')?.value || '';
+async function setupAdmin() {
+  const username = $('newAdminUser')?.value.trim() || '';
+  const password = $('newAdminPass')?.value || '';
 
   if (username.length < 4) {
-    message('Username must be at least 4 characters.');
+    notify('Username must be at least 4 characters.', 'error');
     return;
   }
 
   if (password.length < 12) {
-    message('Password must be at least 12 characters.');
+    notify('Password must be at least 12 characters.', 'error');
     return;
   }
 
@@ -332,18 +305,19 @@ async function setupAdmin(event) {
     });
 
     if (!result.success) {
-      message(result.message, 'error');
+      notify(result.message || 'Administrator setup failed.', 'error');
       return;
     }
 
-    message('Administrator created. Please sign in.', 'success');
-    showScreen('loginScreen');
+    value('loginUser', username);
+    value('loginPass', '');
 
-    setValue('loginUsername', username);
-    setValue('loginPassword', '');
+    hide('firstAdmin');
 
-  } catch (error) {
-    message(error.message, 'error');
+    notify('Administrator created. Please sign in.', 'success');
+
+  } catch (err) {
+    notify(err.message, 'error');
   }
 }
 
@@ -351,26 +325,33 @@ async function setupAdmin(event) {
    LOGIN
    ========================================================= */
 
-async function login(event) {
-  if (event) event.preventDefault();
-
-  const username = $('loginUsername')?.value.trim() || '';
-  const password = $('loginPassword')?.value || '';
+async function login() {
+  const username = $('loginUser')?.value.trim() || '';
+  const password = $('loginPass')?.value || '';
 
   if (!username || !password) {
-    message('Enter your username and password.');
+    notify('Enter your username and password.', 'error');
     return;
+  }
+
+  const button = $('loginBtn');
+
+  if (button) {
+    button.disabled = true;
+    button.textContent = 'Signing in...';
   }
 
   try {
     const result = await api({
       action: 'login',
       username,
-      password
+      password,
+      deviceId: state.deviceId,
+      deviceName: deviceName()
     });
 
     if (!result.success) {
-      message(result.message || 'Login failed.', 'error');
+      notify(result.message || 'Invalid username or password.', 'error');
       return;
     }
 
@@ -381,16 +362,22 @@ async function login(event) {
     localStorage.setItem('moa_user', JSON.stringify(state.user));
 
     if (result.needsActivation) {
-      showScreen('activationScreen');
-      message('Activate this device to continue.');
+      screen('activationView');
+      notify('Activate this device to continue.');
       return;
     }
 
     await enterApp();
 
-  } catch (error) {
-    console.error(error);
-    message(error.message, 'error');
+  } catch (err) {
+    console.error('LOGIN ERROR:', err);
+    notify(err.message, 'error');
+
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = 'Sign in';
+    }
   }
 }
 
@@ -398,18 +385,11 @@ async function login(event) {
    DEVICE ACTIVATION
    ========================================================= */
 
-async function activateDevice(event) {
-  if (event) event.preventDefault();
-
-  const code = (
-    $('activationCode')?.value ||
-    $('activationInput')?.value ||
-    $('code')?.value ||
-    ''
-  ).trim().toUpperCase();
+async function activateDevice() {
+  const code = $('activationCode')?.value.trim().toUpperCase() || '';
 
   if (!code) {
-    message('Enter your activation code.');
+    notify('Enter your activation code.', 'error');
     return;
   }
 
@@ -417,33 +397,32 @@ async function activateDevice(event) {
     const result = await call('activate', { code });
 
     if (!result.success) {
-      message(result.message || 'Activation failed.', 'error');
+      notify(result.message || 'Activation failed.', 'error');
       return;
     }
 
-    message('Device activated successfully.', 'success');
-
+    notify('Device activated successfully.', 'success');
     await enterApp();
 
-  } catch (error) {
-    message(error.message, 'error');
+  } catch (err) {
+    notify(err.message, 'error');
   }
 }
 
 /* =========================================================
-   ENTER APPLICATION
+   ENTER APP
    ========================================================= */
 
 async function enterApp() {
-  showScreen('appScreen');
+  screen('appView');
 
-  setText('userName', state.user?.username || '');
-  setText('usernameDisplay', state.user?.username || '');
-  setText('userRole', state.user?.role || '');
+  text('hello', 'Welcome, ' + (state.user?.username || ''));
 
-  // FIX: Do not assign textContent to missing elements.
-  setText('todayLabel', today());
-  setText('currentDate', today());
+  const isAdmin = state.user?.role === 'ADMIN';
+
+  document.querySelectorAll('.admin-only').forEach(el => {
+    el.classList.toggle('hidden', !isAdmin);
+  });
 
   await Promise.all([
     loadDashboard(),
@@ -451,16 +430,11 @@ async function enterApp() {
     loadAccomplishments()
   ]);
 
-  if (state.user?.role === 'ADMIN') {
-    show('adminNavigation');
-    show('adminPanel');
+  if (isAdmin) {
     await loadAdminData();
-  } else {
-    hide('adminNavigation');
-    hide('adminPanel');
   }
 
-  showPage('dashboard');
+  showTab('entry');
 }
 
 /* =========================================================
@@ -471,24 +445,23 @@ async function loadDashboard() {
   try {
     const result = await call('dashboard');
 
-    if (!result.success) throw new Error(result.message);
+    if (!result.success) {
+      notify(result.message || 'Dashboard loading failed.', 'error');
+      return;
+    }
 
-    setText('todayPatients', result.todayPatients || 0);
-    setText('monthPatients', result.monthPatients || 0);
-    setText('totalRecords', result.totalRecords || 0);
-    setText('doctorCount', result.doctorCount || 0);
+    text('todayPatients', result.todayPatients || 0);
+    text('monthPatients', result.monthPatients || 0);
+    text('doctorCount', result.doctorCount || 0);
+    text('totalRecords', result.totalRecords || 0);
 
-    setText('dashboardToday', result.today || today());
-    setText('dashboardMonth', result.month || currentMonth());
-
-  } catch (error) {
-    console.error(error);
-    message(error.message, 'error');
+  } catch (err) {
+    console.error('DASHBOARD:', err);
   }
 }
 
 /* =========================================================
-   DOCTOR MANAGEMENT
+   DOCTORS
    ========================================================= */
 
 async function loadDoctors() {
@@ -499,35 +472,40 @@ async function loadDoctors() {
 
     state.doctors = result.doctors || [];
 
-    renderDoctors();
-    populateDoctorSelect();
+    const select = $('doctorSelect');
 
-  } catch (error) {
-    console.error(error);
+    if (select) {
+      const current = select.value;
+
+      select.innerHTML =
+        '<option value="">Select doctor</option>' +
+        state.doctors.map(d => `
+          <option value="${esc(d.id)}"
+            data-specialization="${esc(d.specialization)}">
+            ${esc(d.name)} - ${esc(d.specialization)}
+          </option>
+        `).join('');
+
+      select.value = current;
+      updateSpecialization();
+    }
+
+    renderDoctors();
+
+  } catch (err) {
+    console.error('DOCTORS:', err);
   }
 }
 
-function populateDoctorSelect() {
-  const select = $('doctorId');
+function updateSpecialization() {
+  const select = $('doctorSelect');
+  const option = select?.selectedOptions?.[0];
 
-  if (!select) return;
-
-  const current = select.value;
-
-  select.innerHTML =
-    '<option value="">Select doctor</option>' +
-    state.doctors.map(d =>
-      `<option value="${escapeHTML(d.id)}">
-        ${escapeHTML(d.name)} - ${escapeHTML(d.specialization)}
-      </option>`
-    ).join('');
-
-  if (current) select.value = current;
+  value('specialization', option?.dataset.specialization || '');
 }
 
 function renderDoctors() {
-  const container = $('doctorList') || $('doctorsTable');
-
+  const container = $('doctorList');
   if (!container) return;
 
   if (!state.doctors.length) {
@@ -537,72 +515,45 @@ function renderDoctors() {
 
   container.innerHTML = state.doctors.map(d => `
     <div class="doctor-item">
-      <div>
-        <strong>${escapeHTML(d.name)}</strong>
-        <small>${escapeHTML(d.specialization)}</small>
-      </div>
-      <button type="button"
-        onclick="editDoctor('${escapeHTML(d.id)}')">
-        Edit
-      </button>
-      <button type="button"
-        onclick="deleteDoctor('${escapeHTML(d.id)}')">
+      <strong>${esc(d.name)}</strong>
+      <span>${esc(d.specialization)}</span>
+      <button type="button" onclick="deleteDoctor('${esc(d.id)}')">
         Delete
       </button>
     </div>
   `).join('');
 }
 
-function editDoctor(id) {
-  const doctor = state.doctors.find(x => String(x.id) === String(id));
-  if (!doctor) return;
-
-  state.editingDoctor = id;
-
-  setValue('doctorName', doctor.name);
-  setValue('doctorSpecialization', doctor.specialization);
-
-  show('doctorForm');
-}
-
-async function saveDoctor(event) {
-  if (event) event.preventDefault();
-
+async function saveDoctor() {
   const name = $('doctorName')?.value.trim() || '';
-  const specialization =
-    $('doctorSpecialization')?.value.trim() || '';
+  const specialization = $('doctorSpec')?.value.trim() || '';
 
   if (!name || !specialization) {
-    message('Enter doctor name and specialization.');
+    notify('Enter doctor name and specialization.', 'error');
     return;
   }
 
   try {
     const result = await call('saveDoctor', {
-      id: state.editingDoctor || '',
       name,
       specialization
     });
 
     if (!result.success) {
-      message(result.message, 'error');
+      notify(result.message || 'Unable to save doctor.', 'error');
       return;
     }
 
-    state.editingDoctor = null;
-
-    setValue('doctorName', '');
-    setValue('doctorSpecialization', '');
-
-    hide('doctorForm');
+    value('doctorName', '');
+    value('doctorSpec', '');
 
     await loadDoctors();
     await loadDashboard();
 
-    message('Doctor saved successfully.', 'success');
+    notify('Doctor saved successfully.', 'success');
 
-  } catch (error) {
-    message(error.message, 'error');
+  } catch (err) {
+    notify(err.message, 'error');
   }
 }
 
@@ -613,38 +564,36 @@ async function deleteDoctor(id) {
     const result = await call('deleteDoctor', { id });
 
     if (!result.success) {
-      message(result.message, 'error');
+      notify(result.message, 'error');
       return;
     }
 
     await loadDoctors();
     await loadDashboard();
 
-    message('Doctor disabled.', 'success');
+    notify('Doctor disabled.', 'success');
 
-  } catch (error) {
-    message(error.message, 'error');
+  } catch (err) {
+    notify(err.message, 'error');
   }
 }
 
 /* =========================================================
-   ACCOMPLISHMENT SUBMISSION
+   ACCOMPLISHMENT ENTRY
    ========================================================= */
 
-async function saveAccomplishment(event) {
-  if (event) event.preventDefault();
-
-  const date = $('date')?.value || today();
-  const doctorId = $('doctorId')?.value || '';
-  const patients = Number($('patients')?.value);
+async function saveAccomplishment() {
+  const date = $('entryDate')?.value || today();
+  const doctorId = $('doctorSelect')?.value || '';
+  const patients = Number($('patientCount')?.value);
 
   if (!doctorId) {
-    message('Please select a doctor.');
+    notify('Please select a doctor.', 'error');
     return;
   }
 
   if (!Number.isInteger(patients) || patients < 0) {
-    message('Enter a valid whole number of patients.');
+    notify('Enter a valid number of patients.', 'error');
     return;
   }
 
@@ -656,182 +605,114 @@ async function saveAccomplishment(event) {
     });
 
     if (!result.success) {
-      if (result.activationRequired) {
-        showScreen('activationScreen');
-      }
-
-      message(result.message, 'error');
+      if (result.activationRequired) screen('activationView');
+      notify(result.message || 'Unable to save accomplishment.', 'error');
       return;
     }
 
-    setValue('patients', '');
+    value('patientCount', '0');
+    text('syncStatus', 'Successfully synced');
 
-    message('Accomplishment saved successfully.', 'success');
+    notify('Accomplishment saved successfully.', 'success');
 
     await Promise.all([
       loadDashboard(),
       loadAccomplishments()
     ]);
 
-  } catch (error) {
-    message(error.message, 'error');
+  } catch (err) {
+    notify(err.message, 'error');
   }
 }
 
 /* =========================================================
-   ACCOMPLISHMENT RECORDS
+   RECORDS
    ========================================================= */
 
 async function loadAccomplishments() {
   try {
-    const month = $('monthFilter')?.value || currentMonth();
-    const date = $('recordDateFilter')?.value || '';
-
     const result = await call('listAccomplishments', {
-      month,
-      date
+      month: currentMonth()
     });
 
     if (!result.success) return;
 
     state.records = result.records || [];
-
     renderAccomplishments();
 
-  } catch (error) {
-    console.error(error);
+  } catch (err) {
+    console.error('RECORDS:', err);
   }
 }
 
 function renderAccomplishments() {
-  const container =
-    $('accomplishmentList') ||
-    $('recordsTable') ||
-    $('accomplishmentsTable');
-
+  const container = $('recentRows');
   if (!container) return;
 
   if (!state.records.length) {
-    container.innerHTML = '<p>No accomplishment records found.</p>';
+    container.innerHTML =
+      '<tr><td colspan="4">No accomplishment records found.</td></tr>';
     return;
   }
 
-  container.innerHTML = `
-    <table>
-      <thead>
-        <tr>
-          <th>Date</th>
-          <th>Doctor</th>
-          <th>Specialization</th>
-          <th>Patients</th>
-          <th>Submitted By</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${state.records.map(r => `
-          <tr>
-            <td>${escapeHTML(r.date)}</td>
-            <td>${escapeHTML(r.doctor)}</td>
-            <td>${escapeHTML(r.specialization)}</td>
-            <td>${Number(r.patients || 0)}</td>
-            <td>${escapeHTML(r.submittedBy)}</td>
-          </tr>
-        `).join('')}
-      </tbody>
-    </table>
-  `;
+  container.innerHTML = state.records.map(r => `
+    <tr>
+      <td>${esc(r.date)}</td>
+      <td>${esc(r.doctor)}</td>
+      <td>${esc(r.specialization)}</td>
+      <td>${Number(r.patients || 0)}</td>
+    </tr>
+  `).join('');
 }
 
 /* =========================================================
-   MONTHLY REPORTS
+   REPORTS
    ========================================================= */
 
-async function loadReports(event) {
-  if (event) event.preventDefault();
-
+async function loadReports() {
   const month = $('reportMonth')?.value || currentMonth();
 
   try {
     const result = await call('reports', { month });
 
     if (!result.success) {
-      message(result.message, 'error');
+      notify(result.message || 'Report loading failed.', 'error');
       return;
     }
 
     state.report = result;
 
-    setText('reportTotal', result.totalPatients || 0);
-    setText('reportMonthLabel', month);
+    text('reportTotal', result.totalPatients || 0);
 
-    renderDoctorReport(result.byDoctor || []);
-    renderDailyReport(result.byDay || []);
+    const doctors = $('doctorReportRows');
+    if (doctors) {
+      doctors.innerHTML = (result.byDoctor || []).map(r => `
+        <tr>
+          <td>${esc(r.doctor)}</td>
+          <td>${esc(r.specialization)}</td>
+          <td>${Number(r.patients || 0)}</td>
+          <td>${Number(r.entries || 0)}</td>
+        </tr>
+      `).join('');
+    }
 
-  } catch (error) {
-    message(error.message, 'error');
+    const days = $('dayReportRows');
+    if (days) {
+      days.innerHTML = (result.byDay || []).map(r => `
+        <tr>
+          <td>${esc(r.date)}</td>
+          <td>${Number(r.patients || 0)}</td>
+        </tr>
+      `).join('');
+    }
+
+  } catch (err) {
+    notify(err.message, 'error');
   }
 }
 
-function renderDoctorReport(rows) {
-  const container =
-    $('doctorReport') ||
-    $('doctorReportTable');
-
-  if (!container) return;
-
-  container.innerHTML = `
-    <table>
-      <thead>
-        <tr>
-          <th>Doctor</th>
-          <th>Specialization</th>
-          <th>Entries</th>
-          <th>Total Patients</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${rows.map(r => `
-          <tr>
-            <td>${escapeHTML(r.doctor)}</td>
-            <td>${escapeHTML(r.specialization)}</td>
-            <td>${Number(r.entries || 0)}</td>
-            <td>${Number(r.patients || 0)}</td>
-          </tr>
-        `).join('')}
-      </tbody>
-    </table>
-  `;
-}
-
-function renderDailyReport(rows) {
-  const container =
-    $('dailyReport') ||
-    $('dailyReportTable');
-
-  if (!container) return;
-
-  container.innerHTML = `
-    <table>
-      <thead>
-        <tr>
-          <th>Date</th>
-          <th>Total Patients</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${rows.map(r => `
-          <tr>
-            <td>${escapeHTML(r.date)}</td>
-            <td>${Number(r.patients || 0)}</td>
-          </tr>
-        `).join('')}
-      </tbody>
-    </table>
-  `;
-}
-
 /* =========================================================
-   ADMINISTRATION
+   ADMIN DATA
    ========================================================= */
 
 async function loadAdminData() {
@@ -845,7 +726,7 @@ async function loadAdminData() {
 }
 
 /* =========================================================
-   USER MANAGEMENT
+   USERS
    ========================================================= */
 
 async function loadUsers() {
@@ -856,55 +737,34 @@ async function loadUsers() {
 
     state.users = result.users || [];
 
-    renderUsers();
+    const container = $('userList');
+    if (!container) return;
 
-  } catch (error) {
-    console.error(error);
+    container.innerHTML = state.users.map(u => `
+      <div class="user-item">
+        <strong>${esc(u.username)}</strong>
+        <span>${esc(u.role)} - ${esc(u.status)}</span>
+        <button type="button"
+          onclick="toggleUserStatus('${esc(u.id)}','${u.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE'}')">
+          ${u.status === 'ACTIVE' ? 'Disable' : 'Enable'}
+        </button>
+      </div>
+    `).join('');
+
+  } catch (err) {
+    console.error('USERS:', err);
   }
 }
 
-function renderUsers() {
-  const container = $('userList') || $('usersTable');
+async function createUser() {
+  const username = $('createUsername')?.value.trim() || '';
+  const password = $('createPassword')?.value || '';
+  const role = $('createRole')?.value || 'USER';
 
-  if (!container) return;
-
-  container.innerHTML = `
-    <table>
-      <thead>
-        <tr>
-          <th>Username</th>
-          <th>Role</th>
-          <th>Status</th>
-          <th>Last Login</th>
-          <th>Action</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${state.users.map(u => `
-          <tr>
-            <td>${escapeHTML(u.username)}</td>
-            <td>${escapeHTML(u.role)}</td>
-            <td>${escapeHTML(u.status)}</td>
-            <td>${escapeHTML(u.lastLogin || '')}</td>
-            <td>
-              <button type="button"
-                onclick="toggleUserStatus('${escapeHTML(u.id)}','${u.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE'}')">
-                ${u.status === 'ACTIVE' ? 'Disable' : 'Enable'}
-              </button>
-            </td>
-          </tr>
-        `).join('')}
-      </tbody>
-    </table>
-  `;
-}
-
-async function createUser(event) {
-  if (event) event.preventDefault();
-
-  const username = $('newUsername')?.value.trim() || '';
-  const password = $('newPassword')?.value || '';
-  const role = $('newUserRole')?.value || 'USER';
+  if (!username || !password) {
+    notify('Enter username and password.', 'error');
+    return;
+  }
 
   try {
     const result = await call('createUser', {
@@ -914,44 +774,43 @@ async function createUser(event) {
     });
 
     if (!result.success) {
-      message(result.message, 'error');
+      notify(result.message, 'error');
       return;
     }
 
-    setValue('newUsername', '');
-    setValue('newPassword', '');
+    value('createUsername', '');
+    value('createPassword', '');
 
     await loadUsers();
 
-    message('User created successfully.', 'success');
+    notify('User created successfully.', 'success');
 
-  } catch (error) {
-    message(error.message, 'error');
+  } catch (err) {
+    notify(err.message, 'error');
   }
 }
 
 async function toggleUserStatus(id, status) {
-  if (!confirm(`Set user status to ${status}?`)) return;
+  if (!confirm('Set user status to ' + status + '?')) return;
 
   try {
     const result = await call('setUserStatus', { id, status });
 
     if (!result.success) {
-      message(result.message, 'error');
+      notify(result.message, 'error');
       return;
     }
 
     await loadUsers();
+    notify('User status updated.', 'success');
 
-    message('User status updated.', 'success');
-
-  } catch (error) {
-    message(error.message, 'error');
+  } catch (err) {
+    notify(err.message, 'error');
   }
 }
 
 /* =========================================================
-   ACTIVATION CODE MANAGEMENT
+   ACTIVATION CODES
    ========================================================= */
 
 async function loadActivations() {
@@ -962,53 +821,29 @@ async function loadActivations() {
 
     state.codes = result.codes || [];
 
-    renderActivations();
+    const container = $('codeList');
+    if (!container) return;
 
-  } catch (error) {
-    console.error(error);
+    container.innerHTML = state.codes.map(c => `
+      <div class="code-item">
+        <strong>${esc(c.code)}</strong>
+        <span>Uses: ${Number(c.uses || 0)} / ${Number(c.maxUses || 0)}</span>
+        <span>${esc(c.status)}</span>
+      </div>
+    `).join('');
+
+  } catch (err) {
+    console.error('ACTIVATIONS:', err);
   }
 }
 
-function renderActivations() {
-  const container = $('codeList') || $('activationList');
-
-  if (!container) return;
-
-  container.innerHTML = `
-    <table>
-      <thead>
-        <tr>
-          <th>Activation Code</th>
-          <th>Maximum Uses</th>
-          <th>Used</th>
-          <th>Expires</th>
-          <th>Status</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${state.codes.map(c => `
-          <tr>
-            <td><strong>${escapeHTML(c.code)}</strong></td>
-            <td>${Number(c.maxUses || 0)}</td>
-            <td>${Number(c.uses || 0)}</td>
-            <td>${escapeHTML(c.expires || 'Never')}</td>
-            <td>${escapeHTML(c.status)}</td>
-          </tr>
-        `).join('')}
-      </tbody>
-    </table>
-  `;
-}
-
-async function createActivation(event) {
-  if (event) event.preventDefault();
-
+async function createActivation() {
   const code = $('newCode')?.value.trim().toUpperCase() || '';
   const maxUses = Number($('maxUses')?.value || 1);
   const expiresAt = $('codeExpiry')?.value || '';
 
   if (!Number.isInteger(maxUses) || maxUses < 1) {
-    message('Maximum uses must be at least 1.');
+    notify('Maximum uses must be at least 1.', 'error');
     return;
   }
 
@@ -1020,30 +855,30 @@ async function createActivation(event) {
     });
 
     if (!result.success) {
-      message(result.message, 'error');
+      notify(result.message || 'Unable to create code.', 'error');
       return;
     }
 
-    setValue('newCode', '');
-    setValue('maxUses', '1');
-    setValue('codeExpiry', '');
+    value('newCode', '');
+    value('maxUses', '1');
+    value('codeExpiry', '');
 
     await loadActivations();
 
-    if (result.createdCode) {
-      message(
-        'New activation code: ' + result.createdCode,
-        'success'
-      );
-    }
+    notify(
+      result.createdCode
+        ? 'Activation code: ' + result.createdCode
+        : 'Activation code created.',
+      'success'
+    );
 
-  } catch (error) {
-    message(error.message, 'error');
+  } catch (err) {
+    notify(err.message, 'error');
   }
 }
 
 /* =========================================================
-   DEVICE MANAGEMENT
+   DEVICES
    ========================================================= */
 
 async function loadDevices() {
@@ -1054,40 +889,21 @@ async function loadDevices() {
 
     state.devices = result.devices || [];
 
-    renderDevices();
+    const container = $('deviceList');
+    if (!container) return;
 
-  } catch (error) {
-    console.error(error);
+    container.innerHTML = state.devices.map(d => `
+      <div class="device-item">
+        <strong>${esc(d.username)}</strong>
+        <span>${esc(d.name)}</span>
+        <span>${esc(d.status)}</span>
+        <small>${esc(d.lastSeen || '')}</small>
+      </div>
+    `).join('');
+
+  } catch (err) {
+    console.error('DEVICES:', err);
   }
-}
-
-function renderDevices() {
-  const container = $('deviceList') || $('devicesTable');
-
-  if (!container) return;
-
-  container.innerHTML = `
-    <table>
-      <thead>
-        <tr>
-          <th>Username</th>
-          <th>Device</th>
-          <th>Status</th>
-          <th>Last Seen</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${state.devices.map(d => `
-          <tr>
-            <td>${escapeHTML(d.username)}</td>
-            <td>${escapeHTML(d.name)}</td>
-            <td>${escapeHTML(d.status)}</td>
-            <td>${escapeHTML(d.lastSeen || '')}</td>
-          </tr>
-        `).join('')}
-      </tbody>
-    </table>
-  `;
 }
 
 /* =========================================================
@@ -1101,79 +917,65 @@ function logoutLocal() {
   localStorage.removeItem('moa_token');
   localStorage.removeItem('moa_user');
 
-  showScreen('loginScreen');
+  screen('loginView');
 }
 
 async function logout() {
   try {
-    if (state.token) {
-      await call('logout');
-    }
-  } catch (error) {
-    console.error(error);
+    if (state.token) await call('logout');
+  } catch (err) {
+    console.error(err);
   }
 
   logoutLocal();
 }
 
 /* =========================================================
-   NAVIGATION AND EVENT BINDING
+   EVENT BINDING - MATCHES YOUR ACTUAL HTML
    ========================================================= */
 
-function bind(id, event, callback) {
+function on(id, event, callback) {
   const el = $(id);
-
-  if (el) {
-    el.addEventListener(event, callback);
-  }
-}
-
-function bindNavigation() {
-  document.querySelectorAll('[data-nav]').forEach(el => {
-    el.addEventListener('click', () => {
-      showPage(el.dataset.nav);
-
-      if (el.dataset.nav === 'dashboard') loadDashboard();
-      if (el.dataset.nav === 'doctors') loadDoctors();
-      if (el.dataset.nav === 'records') loadAccomplishments();
-      if (el.dataset.nav === 'reports') loadReports();
-      if (el.dataset.nav === 'admin') loadAdminData();
-    });
-  });
+  if (el) el.addEventListener(event, callback);
 }
 
 function bindEvents() {
-  bind('loginForm', 'submit', login);
-  bind('setupForm', 'submit', setupAdmin);
-  bind('activationForm', 'submit', activateDevice);
-  bind('accomplishmentForm', 'submit', saveAccomplishment);
-  bind('doctorForm', 'submit', saveDoctor);
-  bind('userForm', 'submit', createUser);
-  bind('activationCreateForm', 'submit', createActivation);
-  bind('reportForm', 'submit', loadReports);
+  on('loginBtn', 'click', login);
+  on('setupAdminBtn', 'click', setupAdmin);
+  on('activateBtn', 'click', activateDevice);
+  on('backLogin', 'click', () => screen('loginView'));
 
-  bind('refreshDashboard', 'click', loadDashboard);
-  bind('refreshRecords', 'click', loadAccomplishments);
-  bind('refreshDoctors', 'click', loadDoctors);
-  bind('refreshUsers', 'click', loadUsers);
-  bind('refreshDevices', 'click', loadDevices);
-  bind('refreshActivations', 'click', loadActivations);
+  on('saveEntryBtn', 'click', saveAccomplishment);
+  on('addDoctorBtn', 'click', saveDoctor);
+  on('createUserBtn', 'click', createUser);
+  on('createCodeBtn', 'click', createActivation);
 
-  bind('logoutBtn', 'click', logout);
-  bind('logoutButton', 'click', logout);
+  on('logoutBtn', 'click', logout);
 
-  bind('monthFilter', 'change', loadAccomplishments);
-  bind('recordDateFilter', 'change', loadAccomplishments);
+  on('doctorSelect', 'change', updateSpecialization);
+  on('refreshBtn', 'click', loadAccomplishments);
+  on('loadReportBtn', 'click', loadReports);
+  on('loadDevicesBtn', 'click', loadDevices);
 
-  bind('reportMonth', 'change', loadReports);
+  document.querySelectorAll('[data-tab]').forEach(el => {
+    el.addEventListener('click', () => showTab(el.dataset.tab));
+  });
+
+  // Enter key also submits the login.
+  on('loginUser', 'keydown', e => {
+    if (e.key === 'Enter') login();
+  });
+
+  on('loginPass', 'keydown', e => {
+    if (e.key === 'Enter') login();
+  });
 }
 
 /* =========================================================
-   APPLICATION START
+   START APPLICATION
    ========================================================= */
 
 document.addEventListener('DOMContentLoaded', () => {
   bindEvents();
-  bindNavigation();
   init();
 });
