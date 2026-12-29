@@ -1178,12 +1178,7 @@ async function loadAdminData() {
 
 function populateWordReportDoctors(doctors) {
   const select = byId('wordReportDoctor');
-  if (!select) return;
-
-  // loadAdminData() may call this without a doctor list. Do not clear
-  // the dropdown that was already populated by loadDoctors().
-  if (!Array.isArray(doctors)) return;
-
+  if (!select || !Array.isArray(doctors)) return;
   const list = doctors;
   const previous = select.value;
   select.innerHTML = '<option value="">Select doctor</option>';
@@ -1248,59 +1243,127 @@ async function downloadWordReport() {
     notify('Administrator permission required.', 'error');
     return;
   }
+
   const doctorSelect = byId('wordReportDoctor');
   const doctorId = getValue('wordReportDoctor');
   const month = getValue('wordReportMonth');
-  const amount = getValue('wordReportAmount');
+
   if (!doctorId || !month) {
     notify('Select a doctor and reporting month.', 'error');
     return;
   }
+
+  if (!doctorSelect || doctorSelect.selectedIndex < 0) {
+    notify('Please select a valid doctor.', 'error');
+    return;
+  }
+
   const opt = doctorSelect.options[doctorSelect.selectedIndex];
+  if (!opt || !opt.value) {
+    notify('Please select a valid doctor.', 'error');
+    return;
+  }
+
   const doctorName = opt.dataset.name || opt.textContent;
   const specialization = opt.dataset.specialization || '';
   const status = byId('wordReportStatus');
-  if (status) status.textContent = 'Preparing report…';
+
+  if (status) status.textContent = 'Preparing report...';
   setButtonLoading('downloadWordReportBtn', true, 'GENERATING WORD REPORT...');
+
   try {
-    const result = await call('listAccomplishments', {month});
-    const records = result.records || [];
-    const daysInMonth = new Date(Number(month.slice(0,4)), Number(month.slice(5,7)), 0).getDate();
-    const daily = Array(daysInMonth).fill(0);
-    records.forEach(record => {
-      const recordDoctor = record.doctorId || record.doctor_id || '';
-      // Current API returns doctor name; match against the selected doctor's exact name.
-      if (String(record.doctorId || '') !== String(doctorId)) return;
-      const day = Number(String(record.date || '').slice(8,10));
-      if (day >= 1 && day <= daysInMonth) daily[day-1] += Number(record.patients || record.patientCount || 0);
+    // Dedicated server aggregation avoids the 500-record display limit.
+    // It also combines multiple entries for the same doctor on the same day.
+    const result = await call('doctorMonthlyReport', {
+      doctorId:doctorId,
+      month:month
     });
-    const leftCount = Math.floor(daysInMonth / 2);
-    const rightCount = daysInMonth - leftCount;
-    const rowCount = Math.max(leftCount, rightCount);
+
+    const days = Array.isArray(result.days) ? result.days : [];
+    const grandTotal = Number(result.grandTotalPatients || 0);
+    const daysInMonth = new Date(
+      Number(month.slice(0, 4)),
+      Number(month.slice(5, 7)),
+      0
+    ).getDate();
+
+    // Two balanced columns: left half first, right half second.
+    const leftCount = Math.ceil(daysInMonth / 2);
+    const rowCount = leftCount;
     const rows = [];
-    for (let i=0; i<rowCount; i++) {
-      const leftDay = i < leftCount ? i + 1 : null;
-      const rightDay = i < rightCount ? leftCount + i + 1 : null;
-      rows.push(`<tr><td class="day">${leftDay || ''}</td><td class="line">${leftDay ? (daily[leftDay-1] ? daily[leftDay-1].toLocaleString('en-US') : '________________') : ''}</td><td class="day">${rightDay || ''}</td><td class="line">${rightDay ? (daily[rightDay-1] ? daily[rightDay-1].toLocaleString('en-US') : '________________') : ''}</td></tr>`);
+
+    for (let i = 0; i < rowCount; i++) {
+      const leftDay = i + 1;
+      const rightDay = leftDay + leftCount;
+      const leftRecord = days[leftDay - 1];
+      const rightRecord = rightDay <= daysInMonth ? days[rightDay - 1] : null;
+
+      const leftPatients = leftRecord && leftRecord.hasEntry
+        ? Number(leftRecord.patients).toLocaleString('en-US')
+        : '';
+      const rightPatients = rightRecord && rightRecord.hasEntry
+        ? Number(rightRecord.patients).toLocaleString('en-US')
+        : '';
+
+      rows.push(`
+        <tr>
+          <td class="day">${leftDay}</td>
+          <td class="patient-count">${escapeWordText(leftPatients)}</td>
+          <td class="day">${rightDay <= daysInMonth ? rightDay : ''}</td>
+          <td class="patient-count">${escapeWordText(rightPatients)}</td>
+        </tr>
+      `);
     }
+
     const settings = await call('getReportSettings');
     const s = settings.settings || {};
-    const designation = /^MOA\s*-/i.test(specialization) ? specialization : (specialization ? 'MOA- ' + specialization : 'MOA');
-    const amountText = amount ? Number(amount).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2}) : '________________';
-    const fileSafe = doctorName.replace(/[^a-z0-9]+/gi,'_').replace(/^_|_$/g,'');
-    const htmlDoc = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Accomplishment Report</title><style>
-      @page{size:A4;margin:0.65in}body{font-family:"Times New Roman",serif;font-size:12pt;color:#000}h2{text-align:center;font-size:15pt;margin:0 0 22px;text-decoration:underline}p{margin:8px 0}.period{text-align:center;margin:0 0 24px}.section{margin:20px 0 8px;font-weight:bold}.days{width:100%;border-collapse:collapse}.days td{padding:5px 4px;vertical-align:bottom}.days .day{width:5%;font-weight:bold}.days .line{width:45%;border-bottom:0 solid #fff}.signatures{width:100%;margin-top:28px;border-collapse:collapse}.signatures td{width:50%;vertical-align:top;padding:8px 12px 8px 0}.signature-name{font-weight:bold;text-transform:uppercase;margin-top:32px}.conformed{margin-top:26px}.small{font-size:11pt}
-      </style></head><body>
-      <h2>ACCOMPLISHMENT REPORT</h2>
-      <p class="period">${escapeWordText(reportMonthLabel(month))}</p>
-      <p class="section">Number of patients attended:</p>
-      <table class="days">${rows.join('')}</table>
-      <p style="margin-top:24px"><b>Grand Total: Php ${escapeWordText(amountText)}</b></p>
-      <p style="margin-top:24px">May you find my accomplishment report adequate.</p>
-      <table class="signatures"><tr><td>Prepared by:<div class="signature-name">${escapeWordText(doctorName)}</div><div>${escapeWordText(designation)}</div></td><td></td></tr></table>
-      <div class="conformed">Conformed by:<div class="signature-name">${escapeWordText(s.cohName || 'GRACEIL JAN D. GO, RN, MD')}</div><div>${escapeWordText(s.cohTitle || 'Chief of Hospital II')}</div></div>
-      <div class="conformed">Approved by:<div class="signature-name">${escapeWordText(s.phoName || 'DR. BEBINA T. CASIÑO')}</div><div>${escapeWordText(s.phoTitle || 'Provincial Health Officer II')}</div></div>
-      </body></html>`;
+    const designation = /^MOA\s*-/i.test(specialization)
+      ? specialization
+      : (specialization ? 'MOA- ' + specialization : 'MOA');
+
+    const fileSafe = doctorName
+      .replace(/[^a-z0-9]+/gi, '_')
+      .replace(/^_|_$/g, '');
+
+    const htmlDoc = `
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Accomplishment Report</title>
+<style>
+@page { size:A4; margin:0.65in; }
+body { font-family:"Times New Roman",serif; font-size:12pt; color:#000; }
+h2 { text-align:center; font-size:15pt; margin:0 0 22px; text-decoration:underline; }
+p { margin:8px 0; }
+.period { text-align:center; margin:0 0 24px; }
+.section { margin:20px 0 8px; font-weight:bold; }
+.days { width:100%; border-collapse:collapse; }
+.days td { padding:6px 5px; vertical-align:bottom; }
+.days .day { width:7%; font-weight:bold; }
+.days .patient-count { width:43%; border-bottom:1px solid #000; text-align:left; padding-left:8px; }
+.grand-total { margin-top:24px; font-weight:bold; }
+.signatures { width:100%; margin-top:28px; border-collapse:collapse; }
+.signatures td { width:50%; vertical-align:top; padding:8px 12px 8px 0; }
+.signature-name { font-weight:bold; text-transform:uppercase; margin-top:32px; }
+.conformed { margin-top:26px; }
+</style>
+</head>
+<body>
+<h2>ACCOMPLISHMENT REPORT</h2>
+<p class="period">${escapeWordText(reportMonthLabel(month))}</p>
+<p class="section">Number of patients attended:</p>
+<table class="days">${rows.join('')}</table>
+<p class="grand-total">Grand Total Patients: ${grandTotal.toLocaleString('en-US')}</p>
+<p style="margin-top:24px">May you find my accomplishment report adequate.</p>
+<table class="signatures">
+<tr><td>Prepared by:<div class="signature-name">${escapeWordText(doctorName)}</div><div>${escapeWordText(designation)}</div></td><td></td></tr>
+</table>
+<div class="conformed">Conformed by:<div class="signature-name">${escapeWordText(s.cohName || 'GRACEIL JAN D. GO, RN, MD')}</div><div>${escapeWordText(s.cohTitle || 'Chief of Hospital II')}</div></div>
+<div class="conformed">Approved by:<div class="signature-name">${escapeWordText(s.phoName || 'DR. BEBINA T. CASIÑO')}</div><div>${escapeWordText(s.phoTitle || 'Provincial Health Officer II')}</div></div>
+</body>
+</html>`;
+
     const blob = new Blob(['\ufeff', htmlDoc], {type:'application/msword'});
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1310,8 +1373,9 @@ async function downloadWordReport() {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1500);
-    if (status) status.textContent = 'Word report generated. Check your Downloads folder.';
-    notify('Accomplishment report downloaded.', 'success');
+
+    if (status) status.textContent = 'Word report generated successfully. Check Downloads.';
+    notify('Word accomplishment report downloaded.', 'success');
   } catch (error) {
     if (status) status.textContent = 'Unable to generate report.';
     notify(error.message, 'error');
